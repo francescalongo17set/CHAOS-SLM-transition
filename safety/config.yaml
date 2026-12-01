@@ -60,21 +60,31 @@ session:
   payload_rate_limit_window_s: 600
 
 scorer:
-  provider: "stub"                 # prompt_guard_2 | horizon_small | qwen3_guard_stream | stub
-  model_path: "./models/prompt_guard_2"
+  provider: "stub"                 # Keep "stub" default for CI; prod GPU: "horizon_small" (or "prompt_guard_2")
+  model_path: "Horizon-Labs/prompt-injection-guard-small"
   revision: null
   trust_remote_code: false
+  local_files_only: false
+  device: "auto"                   # auto | cpu | cuda
+  dtype: "auto"                    # auto | float32 | float16 | bfloat16
+  batch_size: 16
   label_map_from_config: true
-  window_tokens: 256
-  stride_tokens: 128
+  malicious_labels:
+    - "MALICIOUS"
+    - "INJECTION"
+    - "JAILBREAK"
+    - "LABEL_1"
+    - "UNSAFE"
+  window_tokens: 512               # 512/256 for horizon_small; use 256/128 for prompt_guard_2
+  stride_tokens: 256
   max_scorer_windows: 14
-  composite_mode: "single"         # none | single | triple
+  composite_mode: "triple"         # none | single | triple
   tau: 0.80
-  tau_low: 0.45
+  tau_low: 0.55
 
 runtime:
   max_workers: 1
   max_pending_tasks: 2
-  timeout_ms: 500
+  timeout_ms: 300                  # GPU T4 p95=61ms; raise to 1500-2000 on local CPU
   circuit_breaker_failures: 3
   circuit_breaker_reset_s: 30

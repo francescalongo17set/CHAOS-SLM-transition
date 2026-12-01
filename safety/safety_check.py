@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 from time import perf_counter
 from typing import Any, Optional
 
@@ -28,7 +29,13 @@ from safety.runtime import (
     ExecutorQueueFullError,
     ExecutorTimeoutError,
 )
-from safety.scorer import Scorer, ScorerTooManyWindowsError, StubScorer
+from safety.scorer import (
+    HFSequenceScorer,
+    Scorer,
+    ScorerInferenceError,
+    ScorerTooManyWindowsError,
+    StubScorer,
+)
 from safety.session import (
     InMemorySessionStore,
     SessionOwnerMismatchError,
@@ -86,11 +93,13 @@ class SafetyCheck:
             ApproxTokenCounter() if token_counter is None else token_counter
         )
         if scorer is None:
-            if self.cfg.scorer.provider != "stub":
-                raise ConfigError(
-                    f"Milestone 1 requires injected Scorer for provider={self.cfg.scorer.provider!r}"
-                )
-            self.scorer: Scorer = StubScorer(self.cfg.scorer)
+            provider = self.cfg.scorer.provider
+            if provider == "stub":
+                self.scorer: Scorer = StubScorer(self.cfg.scorer)
+            elif provider in ("horizon_small", "prompt_guard_2"):
+                self.scorer = HFSequenceScorer(self.cfg.scorer)
+            else:
+                raise ConfigError(f"Unsupported scorer provider: {provider!r}")
         else:
             self.scorer = scorer
 
@@ -503,7 +512,13 @@ class SafetyCheck:
                 request_hash=req_hash,
                 session_id=reject_session_id,
             )
-        except (ExecutorTimeoutError, ExecutorQueueFullError, CircuitBreakerOpenError, Exception) as exc:
+        except (
+            ScorerInferenceError,
+            ExecutorTimeoutError,
+            ExecutorQueueFullError,
+            CircuitBreakerOpenError,
+            Exception,
+        ) as exc:
             self._log_ops_error(exc, req_hash)
             return self._static_reject(
                 StatusCode.INTERNAL_ERROR,
@@ -516,6 +531,23 @@ class SafetyCheck:
 
         # 7. Decision & lightweight security state update (only on OK when broker_id is set)
         score = score_out.max_score
+        if (
+            isinstance(score, bool)
+            or not isinstance(score, (int, float))
+            or not math.isfinite(score)
+            or not (0.0 <= float(score) <= 1.0)
+        ):
+            exc = ScorerInferenceError(f"Scorer returned invalid score: {score!r}")
+            self._log_ops_error(exc, req_hash)
+            return self._static_reject(
+                StatusCode.INTERNAL_ERROR,
+                SubCode.SCORER_UNAVAILABLE,
+                MSG_INTERNAL_ERROR,
+                t0,
+                request_hash=req_hash,
+                session_id=reject_session_id,
+            )
+        score = float(score)
         if score >= self.cfg.scorer.tau:
             return self._security_block(
                 broker_id,
@@ -537,29 +569,50 @@ class SafetyCheck:
 
         persisted_session_id: Optional[str] = None
         if broker_id is not None and session is not None:
-            if self.cfg.session.persistence_enabled:
-                prior_suspicious = session.count_recent_suspicious(
-                    self.cfg.session.persistence_window - 1
-                )
-                if prior_suspicious + int(suspicious) >= self.cfg.session.persistence_count:
-                    if not session.is_new and session.session_id is not None:
-                        self.session_store.reset_suspicious(session.session_id)
-                    return self._security_block(
-                        broker_id,
-                        ThreatType.PROMPT_INJECTION,
-                        SubCode.MULTI_TURN_ACCUMULATION,
-                        t0,
-                        risk_score=score,
-                        request_hash=req_hash,
-                        session_id=reject_session_id,
-                    )
-
             try:
-                persisted_session_id = self.session_store.record_accepted_turn(
-                    session_id=session.session_id,
-                    broker_id=broker_id,
-                    suspicious=suspicious,
-                )
+                eval_fn = getattr(self.session_store, "evaluate_and_record_turn", None)
+                if callable(eval_fn):
+                    accum_blocked, persisted_session_id = eval_fn(
+                        session_id=session.session_id,
+                        broker_id=broker_id,
+                        suspicious=suspicious,
+                        persistence_enabled=self.cfg.session.persistence_enabled,
+                        persistence_window=self.cfg.session.persistence_window,
+                        persistence_count=self.cfg.session.persistence_count,
+                    )
+                    if accum_blocked:
+                        return self._security_block(
+                            broker_id,
+                            ThreatType.PROMPT_INJECTION,
+                            SubCode.MULTI_TURN_ACCUMULATION,
+                            t0,
+                            risk_score=score,
+                            request_hash=req_hash,
+                            session_id=reject_session_id,
+                        )
+                else:
+                    if self.cfg.session.persistence_enabled:
+                        prior_suspicious = session.count_recent_suspicious(
+                            self.cfg.session.persistence_window - 1
+                        )
+                        if prior_suspicious + int(suspicious) >= self.cfg.session.persistence_count:
+                            if not session.is_new and session.session_id is not None:
+                                self.session_store.reset_suspicious(session.session_id)
+                            return self._security_block(
+                                broker_id,
+                                ThreatType.PROMPT_INJECTION,
+                                SubCode.MULTI_TURN_ACCUMULATION,
+                                t0,
+                                risk_score=score,
+                                request_hash=req_hash,
+                                session_id=reject_session_id,
+                            )
+
+                    persisted_session_id = self.session_store.record_accepted_turn(
+                        session_id=session.session_id,
+                        broker_id=broker_id,
+                        suspicious=suspicious,
+                    )
             except SessionOwnerMismatchError:
                 return self._security_block(
                     broker_id,

@@ -14,6 +14,15 @@ except ImportError:
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().with_name("config.yaml")
 VALID_COMPOSITE_MODES = frozenset({"none", "single", "triple"})
 VALID_SCORER_PROVIDERS = frozenset({"stub", "prompt_guard_2", "horizon_small", "qwen3_guard_stream"})
+VALID_SCORER_DEVICES = frozenset({"auto", "cpu", "cuda"})
+VALID_SCORER_DTYPES = frozenset({"auto", "float32", "float16", "bfloat16"})
+DEFAULT_MALICIOUS_LABELS: tuple[str, ...] = (
+    "MALICIOUS",
+    "INJECTION",
+    "JAILBREAK",
+    "LABEL_1",
+    "UNSAFE",
+)
 
 
 class ConfigError(ValueError):
@@ -356,6 +365,61 @@ class ScorerConfig:
     composite_mode: str
     tau: float
     tau_low: float
+    device: str = "auto"
+    dtype: str = "auto"
+    batch_size: int = 16
+    local_files_only: bool = False
+    malicious_labels: tuple[str, ...] = DEFAULT_MALICIOUS_LABELS
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.provider, str) or self.provider not in VALID_SCORER_PROVIDERS:
+            raise ConfigError(f"Unsupported scorer.provider: {self.provider!r}")
+        if not isinstance(self.model_path, str) or not self.model_path.strip():
+            raise ConfigError("scorer.model_path must be a non-empty string")
+        if self.revision is not None and (not isinstance(self.revision, str) or not self.revision.strip()):
+            raise ConfigError("scorer.revision must be null or a non-empty commit SHA string")
+        if not isinstance(self.trust_remote_code, bool):
+            raise ConfigError("scorer.trust_remote_code must be a bool")
+        if self.trust_remote_code and not self.revision:
+            raise ConfigError("scorer.trust_remote_code=true requires a pinned scorer.revision commit SHA")
+        if not isinstance(self.label_map_from_config, bool):
+            raise ConfigError("scorer.label_map_from_config must be a bool")
+        if isinstance(self.window_tokens, bool) or not isinstance(self.window_tokens, int) or self.window_tokens < 2:
+            raise ConfigError("scorer.window_tokens must be an int >= 2")
+        if isinstance(self.stride_tokens, bool) or not isinstance(self.stride_tokens, int) or self.stride_tokens < 1:
+            raise ConfigError("scorer.stride_tokens must be an int >= 1")
+        if self.stride_tokens > self.window_tokens:
+            raise ConfigError("scorer.stride_tokens cannot exceed scorer.window_tokens")
+        if (
+            isinstance(self.max_scorer_windows, bool)
+            or not isinstance(self.max_scorer_windows, int)
+            or self.max_scorer_windows < 1
+        ):
+            raise ConfigError("scorer.max_scorer_windows must be an int >= 1")
+        if self.composite_mode not in VALID_COMPOSITE_MODES:
+            raise ConfigError(f"Invalid scorer.composite_mode: {self.composite_mode!r}")
+        if (
+            isinstance(self.tau, bool)
+            or isinstance(self.tau_low, bool)
+            or not isinstance(self.tau, (int, float))
+            or not isinstance(self.tau_low, (int, float))
+            or not (0.0 <= float(self.tau_low) < float(self.tau) <= 1.0)
+        ):
+            raise ConfigError("Thresholds must satisfy 0.0 <= tau_low < tau <= 1.0")
+        if self.device not in VALID_SCORER_DEVICES:
+            raise ConfigError(f"Invalid scorer.device: {self.device!r}")
+        if self.dtype not in VALID_SCORER_DTYPES:
+            raise ConfigError(f"Invalid scorer.dtype: {self.dtype!r}")
+        if isinstance(self.batch_size, bool) or not isinstance(self.batch_size, int) or self.batch_size < 1:
+            raise ConfigError("scorer.batch_size must be an int >= 1")
+        if not isinstance(self.local_files_only, bool):
+            raise ConfigError("scorer.local_files_only must be a bool")
+        if (
+            not isinstance(self.malicious_labels, tuple)
+            or not self.malicious_labels
+            or any(not isinstance(lbl, str) or not lbl.strip() for lbl in self.malicious_labels)
+        ):
+            raise ConfigError("scorer.malicious_labels must be a non-empty tuple of non-empty strings")
 
 
 @dataclass(frozen=True)
@@ -483,6 +547,21 @@ class SafetyConfig:
         tau_low = _require_float(sc, "tau_low", min_value=0.0, max_value=1.0)
         if not (0.0 <= tau_low < tau <= 1.0):
             raise ConfigError("Thresholds must satisfy 0.0 <= tau_low < tau <= 1.0")
+        device = _require_str(sc, "device") if "device" in sc else "auto"
+        if device not in VALID_SCORER_DEVICES:
+            raise ConfigError(f"Invalid scorer.device: {device!r}")
+        dtype = _require_str(sc, "dtype") if "dtype" in sc else "auto"
+        if dtype not in VALID_SCORER_DTYPES:
+            raise ConfigError(f"Invalid scorer.dtype: {dtype!r}")
+        batch_size = _require_int(sc, "batch_size", min_value=1) if "batch_size" in sc else 16
+        local_files_only = (
+            _require_bool(sc, "local_files_only") if "local_files_only" in sc else False
+        )
+        malicious_labels = (
+            _require_str_tuple(sc, "malicious_labels", non_empty=True)
+            if "malicious_labels" in sc
+            else DEFAULT_MALICIOUS_LABELS
+        )
         scorer = ScorerConfig(
             provider=provider,
             model_path=_require_str(sc, "model_path"),
@@ -495,6 +574,11 @@ class SafetyConfig:
             composite_mode=composite_mode,
             tau=tau,
             tau_low=tau_low,
+            device=device,
+            dtype=dtype,
+            batch_size=batch_size,
+            local_files_only=local_files_only,
+            malicious_labels=malicious_labels,
         )
 
         run = _require_section(data, "runtime")

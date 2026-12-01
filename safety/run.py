@@ -48,6 +48,7 @@ def run_with_engine(x: SafetyIn, engine: SafetyCheck) -> SafetyOut:
         else "invalid-input"
     )
     if not isinstance(x, SafetyIn):
+        engine._log_ops_error(TypeError("Expected SafetyIn instance"), req_hash)
         return SafetyOut(
             safety_pass=False,
             status_code=str(StatusCode.INTERNAL_ERROR.value),

@@ -108,14 +108,14 @@ def test_session_store_holds_no_conversational_history():
 
 
 def test_hard_block_keeps_suspicious_and_accumulation_resets_suspicious():
-    # Score 0.50 (suspicious, between tau_low=0.45 and tau=0.80) for "sospetto",
+    # Score 0.60 (suspicious, between tau_low=0.55 and tau=0.80) for "sospetto",
     # 0.90 (hard block >= tau) for "attacco", 0.05 otherwise.
     def scorer_fn(text: str) -> float:
         low = text.lower()
         if "attacco" in low:
             return 0.90
         if "sospetto" in low:
-            return 0.50
+            return 0.60
         return 0.05
 
     engine, store, _ = _make_engine(persistence_enabled=True, security_rl_count=10, score_fn=scorer_fn)
@@ -296,7 +296,7 @@ def test_opzione_b_backend_session_id_turn1_persists_for_turn2_accumulation():
     engine, store, _ = _make_engine(
         persistence_enabled=True,
         security_rl_count=10,
-        score_fn=lambda text: 0.50 if "sospetto" in text.lower() else 0.05,
+        score_fn=lambda text: 0.60 if "sospetto" in text.lower() else 0.05,
     )
     try:
         # Turn 1 with backend-generated session_id="chat-backend-1" and broker_id="B1"
@@ -370,7 +370,7 @@ def test_opzione_b_ttl_expiry_resets_suspicious_flags_and_prunes_expired_session
         ttl_seconds=30,
         persistence_enabled=True,
         security_rl_count=10,
-        score_fn=lambda text: 0.50 if "sospetto" in text.lower() else 0.05,
+        score_fn=lambda text: 0.60 if "sospetto" in text.lower() else 0.05,
         clock=clk,
     )
     try:
@@ -421,5 +421,72 @@ def test_opzione_b_owner_mismatch_on_backend_session_id_and_concurrent_race():
 
         # Lookup also explicitly reports OWNER_MISMATCH
         assert store.get_or_create("chat-shared", "B2").status is SessionStatus.OWNER_MISMATCH
+    finally:
+        engine.shutdown()
+
+
+def test_regression_rate_limit_dicts_prune_expired_keys():
+    clk = FakeClock()
+    engine, store, _ = _make_engine(security_rl_count=5, clock=clk)
+    try:
+        store.record_security_block("broker-leak-sec")
+        store.record_payload_limit_hit("broker-leak-pay")
+        assert "broker-leak-sec" in store._security_hits
+        assert "broker-leak-pay" in store._payload_hits
+
+        # Advance beyond both 600s rate-limit windows
+        clk.advance(601.0)
+        assert store.is_security_rate_limited("broker-leak-sec") is False
+        assert "broker-leak-sec" not in store._security_hits
+
+        # Next store lookup triggers _prune_rate_limits_locked and cleans _payload_hits too
+        store.get_or_create(None, "another-broker")
+        assert "broker-leak-pay" not in store._payload_hits
+    finally:
+        engine.shutdown()
+
+
+def test_regression_concurrent_suspicious_turns_atomic_persistence():
+    import threading
+
+    engine, store, _ = _make_engine(
+        persistence_enabled=True,
+        security_rl_count=10,
+        score_fn=lambda _text: 0.60,
+    )
+    try:
+        # Turn 1 creates active session "chat-race"
+        d1 = engine.run("domanda pulita", _ctx(), broker_id="B-race", session_id="chat-race")
+        assert d1.safety_pass is True
+
+        # Reset flags to 0 suspicious, then race two concurrent suspicious evaluations
+        store.reset_suspicious("chat-race")
+        barrier = threading.Barrier(2)
+        results: list[tuple[bool, str | None]] = []
+        res_lock = threading.Lock()
+
+        def worker():
+            barrier.wait(timeout=2.0)
+            out = store.evaluate_and_record_turn(
+                "chat-race",
+                "B-race",
+                True,
+                persistence_enabled=True,
+                persistence_window=5,
+                persistence_count=2,
+            )
+            with res_lock:
+                results.append(out)
+
+        t1 = threading.Thread(target=worker)
+        t2 = threading.Thread(target=worker)
+        t1.start()
+        t2.start()
+        t1.join(timeout=3.0)
+        t2.join(timeout=3.0)
+
+        # Exactly one thread succeeds (blocked=False) and the second hits accumulation (blocked=True)
+        blocked_flags = sorted(r[0] for r in results)
+        assert blocked_flags == [False, True]
     finally:
         engine.shutdown()

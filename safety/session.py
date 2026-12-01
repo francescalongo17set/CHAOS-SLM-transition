@@ -133,6 +133,20 @@ class InMemorySessionStore:
         for sid in expired_ids:
             del self._sessions[sid]
 
+    def _prune_rate_limits_locked(self, now: float) -> None:
+        """Opportunistically evict empty rate-limit buckets to prevent memory leaks."""
+        for hits_map, window_s in (
+            (self._security_hits, self._cfg.security_rate_limit_window_s),
+            (self._payload_hits, self._cfg.payload_rate_limit_window_s),
+        ):
+            stale_brokers: list[str] = []
+            for broker, dq in hits_map.items():
+                self._prune(dq, window_s, now)
+                if not dq:
+                    stale_brokers.append(broker)
+            for broker in stale_brokers:
+                del hits_map[broker]
+
     def _to_snapshot(self, record: _SessionRecord) -> SessionSnapshot:
         return SessionSnapshot(
             session_id=record.session_id,
@@ -145,6 +159,7 @@ class InMemorySessionStore:
         now = self._clock()
         with self._lock:
             self._prune_expired_sessions_locked(now)
+            self._prune_rate_limits_locked(now)
 
             if session_id is None:
                 # Defer persistence until Turn 1 is accepted (OK) to prevent zombie sessions.
@@ -181,23 +196,74 @@ class InMemorySessionStore:
             if not dq:
                 return False
             self._prune(dq, self._cfg.security_rate_limit_window_s, now)
+            if not dq:
+                del self._security_hits[broker_id]
+                return False
             return len(dq) >= self._cfg.security_rate_limit_count
 
     def record_security_block(self, broker_id: str) -> None:
         now = self._clock()
         with self._lock:
+            self._prune_rate_limits_locked(now)
             dq = self._security_hits.setdefault(broker_id, deque())
-            self._prune(dq, self._cfg.security_rate_limit_window_s, now)
             dq.append(now)
 
     def record_payload_limit_hit(self, broker_id: str) -> bool:
         """Record a PAYLOAD_TOO_LONG hit and return True iff operational rate limit is exceeded."""
         now = self._clock()
         with self._lock:
+            self._prune_rate_limits_locked(now)
             dq = self._payload_hits.setdefault(broker_id, deque())
-            self._prune(dq, self._cfg.payload_rate_limit_window_s, now)
             dq.append(now)
             return len(dq) > self._cfg.payload_rate_limit_count
+
+    def evaluate_and_record_turn(
+        self,
+        session_id: Optional[str],
+        broker_id: str,
+        suspicious: bool,
+        *,
+        persistence_enabled: bool,
+        persistence_window: int,
+        persistence_count: int,
+    ) -> tuple[bool, Optional[str]]:
+        """Atomically evaluate multi-turn persistence and record an accepted turn under lock.
+
+        Returns (accumulation_blocked, session_id):
+        - If accumulation_blocked is True: clears suspicious_flags on an existing session
+          (if any) and returns (True, existing_session_id_or_None) without persisting Turn 1.
+        - Otherwise: persists the turn (creating the session on Turn 1 if needed) and returns
+          (False, persisted_session_id).
+        """
+        now = self._clock()
+        with self._lock:
+            self._prune_expired_sessions_locked(now)
+            self._prune_rate_limits_locked(now)
+
+            rec = self._sessions.get(session_id) if session_id is not None else None
+            if rec is not None and rec.broker_id != broker_id:
+                raise SessionOwnerMismatchError("Session does not belong to broker_id")
+
+            if persistence_enabled:
+                prior_flags = rec.suspicious_flags if rec is not None else []
+                lookback = persistence_window - 1
+                prior_suspicious = (
+                    sum(1 for flag in prior_flags[-lookback:] if flag)
+                    if lookback > 0 and prior_flags
+                    else 0
+                )
+                if prior_suspicious + int(suspicious) >= persistence_count:
+                    if rec is not None:
+                        rec.suspicious_flags.clear()
+                        return True, rec.session_id
+                    return True, None
+
+            persisted_id = self.record_accepted_turn(
+                session_id=session_id,
+                broker_id=broker_id,
+                suspicious=suspicious,
+            )
+            return False, persisted_id
 
     def record_accepted_turn(
         self,

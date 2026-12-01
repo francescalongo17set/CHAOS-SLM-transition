@@ -245,27 +245,31 @@ def _extract_decodable_candidates(text: str, guards_cfg: GuardsConfig) -> list[t
     Non-decodable words, UUIDs, and policy/dummy codes containing '-' or '_' are discarded
     before counting against max_decode_candidates, preventing both false positives and
     budget-exhaustion bypasses (e.g. 5 dummy codes + 1 malicious Base64 payload).
+    Hex tokens that fail printable-UTF8 hex decoding are still tried as Base64.
     """
     b64_re = re.compile(rf"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/=_-]{{{guards_cfg.b64_min_len},}}(?![A-Za-z0-9+/=_-])")
     hex_re = re.compile(rf"(?<![0-9A-Fa-f])[0-9A-Fa-f]{{{guards_cfg.hex_min_len},}}(?![0-9A-Fa-f])")
 
-    seen_raw: set[str] = set()
+    seen_hex: set[str] = set()
+    decoded_hex_tokens: set[str] = set()
+    seen_b64: set[str] = set()
     decodable: list[tuple[str, str]] = []
 
     for m in hex_re.finditer(text):
         tok = m.group(0)
-        if len(tok) % 2 != 0 or tok in seen_raw:
+        if len(tok) % 2 != 0 or tok in seen_hex:
             continue
-        seen_raw.add(tok)
+        seen_hex.add(tok)
         decoded = _try_decode_hex(tok, guards_cfg.printable_ratio)
         if decoded is not None:
+            decoded_hex_tokens.add(tok)
             decodable.append((tok, decoded))
 
     for m in b64_re.finditer(text):
         tok = m.group(0)
-        if tok in seen_raw:
+        if tok in decoded_hex_tokens or tok in seen_b64:
             continue
-        seen_raw.add(tok)
+        seen_b64.add(tok)
         decoded = _try_decode_b64(tok, guards_cfg.printable_ratio)
         if decoded is not None:
             decodable.append((tok, decoded))
@@ -282,13 +286,16 @@ def _inspect_decoded_candidates(
 
     - Only genuinely decodable printable-UTF8 payloads count toward max_decode_candidates.
     - Stage 1 hard-block threats are checked across all valid decoded payloads (preventing
-      budget exhaustion), while Stage 3 scorer receives at most max_decode_candidates longest.
+      budget exhaustion).
+    - Leaf payloads (depth-2 plaintext, or depth-1 with no nested decodables) are prioritized
+      over intermediate Base64/Hex wrappers when passing up to max_decode_candidates to Stage 3.
     """
     initial = _extract_decodable_candidates(text, guards_cfg)
     too_many = len(initial) > guards_cfg.max_decode_candidates
     ordered = sorted(initial, key=lambda pair: len(pair[0]), reverse=True)
 
-    decoded_outputs: list[str] = []
+    leaf_outputs: list[str] = []
+    wrapper_outputs: list[str] = []
     delimiter_pattern = _compile_delimiter_pattern(guards_cfg.delimiter_tags)
 
     def _recurse(items: list[tuple[str, str]], depth: int) -> bool:
@@ -306,17 +313,23 @@ def _inspect_decoded_candidates(
                 return True
             if has_mixed_script_homoglyphs(d_views.sanitized) or has_mixed_script_homoglyphs(d_views.normalized):
                 return True
-            if len(decoded_outputs) < guards_cfg.max_decode_candidates:
-                decoded_outputs.append(d_views.normalized)
+
+            nested_ordered: list[tuple[str, str]] = []
             if depth < guards_cfg.max_decode_depth:
                 nested = _extract_decodable_candidates(d_views.normalized, guards_cfg)
                 nested_ordered = sorted(nested, key=lambda pair: len(pair[0]), reverse=True)
-                if nested_ordered and _recurse(nested_ordered, depth + 1):
+
+            if nested_ordered:
+                wrapper_outputs.append(d_views.normalized)
+                if _recurse(nested_ordered, depth + 1):
                     return True
+            else:
+                leaf_outputs.append(d_views.normalized)
         return False
 
     threat = _recurse(ordered, depth=1)
-    return tuple(decoded_outputs), too_many, threat
+    prioritized = (leaf_outputs + wrapper_outputs)[: guards_cfg.max_decode_candidates]
+    return tuple(prioritized), too_many, threat
 
 
 @dataclass(frozen=True)

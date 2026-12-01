@@ -14,7 +14,7 @@ from safety.config import load_config
 from safety.contract import StatusCode, SubCode
 from safety.run import run as pipeline_safety_run, run_with_engine
 from safety.safety_check import SafetyCheck
-from safety.scorer import StubScorer
+from safety.scorer import ScoreOutput, Scorer, StubScorer
 from safety.session import InMemorySessionStore
 
 
@@ -421,7 +421,7 @@ def test_opzione_b_forward_compatible_safety_in_activates_stateful_mode():
     engine = SafetyCheck(
         cfg,
         session_store=store,
-        scorer=StubScorer(cfg.scorer, score_fn=lambda t: 0.50 if "sospetto" in t else 0.0),
+        scorer=StubScorer(cfg.scorer, score_fn=lambda t: 0.60 if "sospetto" in t else 0.0),
     )
     try:
         ctx_in = ContextWindow(
@@ -531,5 +531,49 @@ def test_opzione_b_forward_compatible_safety_in_activates_stateful_mode():
         )
         assert out_b2.safety_pass is False
         assert out_b2.status_code == "SECURITY_BLOCK"
+    finally:
+        engine.shutdown()
+
+
+def test_regression_non_safety_in_logs_ops_error_and_fails_closed(caplog):
+    ops_logger = logging.getLogger("safety.ops.test_non_safety_in")
+    engine = SafetyCheck(ops_logger=ops_logger)
+    try:
+        with caplog.at_level(logging.ERROR, logger="safety.ops.test_non_safety_in"):
+            out = run_with_engine({"question": "ciao"}, engine)  # type: ignore[arg-type]
+        assert out.safety_pass is False
+        assert out.status_code == "INTERNAL_ERROR"
+        assert out.question is None
+        assert out.context is None
+        ops_logs = "\n".join(r.getMessage() for r in caplog.records)
+        assert "OPS_ERROR" in ops_logs
+        assert "TypeError" in ops_logs
+    finally:
+        engine.shutdown()
+
+
+def test_regression_custom_scorer_nan_fails_closed_without_persisting_session():
+    class _NanCustomScorer(Scorer):
+        def score_request(self, *, question_nfkc, history_user_nfkc, decoded_candidates):
+            return ScoreOutput(
+                max_score=float("nan"),
+                window_scores=(float("nan"),),
+                window_count=1,
+            )
+
+    cfg = load_config(use_stdlib_only=True)
+    store = InMemorySessionStore(cfg.session)
+    engine = SafetyCheck(cfg, session_store=store, scorer=_NanCustomScorer())
+    try:
+        res = engine.run(
+            "Qual è il massimale della polizza?",
+            _ctx(),
+            broker_id="B1",
+            session_id="chat-nan-1",
+        )
+        assert res.safety_pass is False
+        assert res.status_code is StatusCode.INTERNAL_ERROR
+        assert res.sub_code is SubCode.SCORER_UNAVAILABLE
+        assert store.active_session_count == 0
     finally:
         engine.shutdown()

@@ -37,9 +37,21 @@ def test_stdlib_yaml_parses_default_config_and_matches_pyyaml_if_installed():
     assert cfg.session.persistence_enabled is False
     assert not hasattr(cfg.session, "max_assistant_turn_chars")
     assert cfg.scorer.provider == "stub"
+    assert cfg.scorer.model_path == "Horizon-Labs/prompt-injection-guard-small"
     assert cfg.scorer.revision is None
     assert cfg.scorer.trust_remote_code is False
+    assert cfg.scorer.local_files_only is False
+    assert cfg.scorer.device == "auto"
+    assert cfg.scorer.dtype == "auto"
+    assert cfg.scorer.batch_size == 16
+    assert cfg.scorer.window_tokens == 512
+    assert cfg.scorer.stride_tokens == 256
+    assert cfg.scorer.composite_mode == "triple"
+    assert cfg.scorer.tau == 0.80
+    assert cfg.scorer.tau_low == 0.55
+    assert "INJECTION" in cfg.scorer.malicious_labels
     assert cfg.runtime.max_workers == 1
+    assert cfg.runtime.timeout_ms == 300
 
     try:
         import yaml  # type: ignore[import-not-found]
@@ -145,7 +157,7 @@ def test_invalid_limits_and_modes_fail_fast():
         SafetyConfig.from_dict(data2)
 
     data3 = copy.deepcopy(_base_config_dict())
-    data3["scorer"]["stride_tokens"] = 512
+    data3["scorer"]["stride_tokens"] = 513
     with pytest.raises(ConfigError):
         SafetyConfig.from_dict(data3)
 
@@ -153,6 +165,17 @@ def test_invalid_limits_and_modes_fail_fast():
     data4["limits"]["max_raw_bytes"] = True  # bool must not be accepted as int
     with pytest.raises(ConfigError):
         SafetyConfig.from_dict(data4)
+
+    for bad_key, bad_val in (
+        ("device", "tpu"),
+        ("dtype", "int4"),
+        ("batch_size", 0),
+        ("malicious_labels", []),
+    ):
+        bad_data = copy.deepcopy(_base_config_dict())
+        bad_data["scorer"][bad_key] = bad_val
+        with pytest.raises(ConfigError):
+            SafetyConfig.from_dict(bad_data)
 
 
 def test_kb_allowlist_empty_selection_vs_unknown():
@@ -176,3 +199,19 @@ def test_regression_yaml_double_quoted_utf8_preserved_without_mojibake():
     assert parsed["section"]["italian"] == "Franchigia è 500 €, dose 50 µg, 120 m²"
     assert "Ã¨" not in parsed["section"]["italian"]
     assert parsed["section"]["escaped"] == 'Linea 1\n"citazione" \\ è'
+
+
+def test_regression_scorer_config_post_init_validates_invariants():
+    from dataclasses import replace
+
+    cfg = load_config(use_stdlib_only=True)
+    with pytest.raises(ConfigError, match="stride_tokens"):
+        replace(cfg.scorer, stride_tokens=999)
+    with pytest.raises(ConfigError, match="batch_size"):
+        replace(cfg.scorer, batch_size=0)
+    with pytest.raises(ConfigError, match="device"):
+        replace(cfg.scorer, device="tpu")
+    with pytest.raises(ConfigError, match="dtype"):
+        replace(cfg.scorer, dtype="int8")
+    with pytest.raises(ConfigError, match="Thresholds"):
+        replace(cfg.scorer, tau_low=0.9, tau=0.8)
