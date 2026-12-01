@@ -1,0 +1,178 @@
+"""Tests for safety/config.py: stdlib YAML fallback parser and fail-fast validations."""
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+
+import pytest
+
+from safety.config import (
+    DEFAULT_CONFIG_PATH,
+    ConfigError,
+    KBAllowlist,
+    SafetyConfig,
+    load_config,
+    load_raw_yaml,
+    parse_yaml_stdlib,
+)
+
+
+def _base_config_dict() -> dict:
+    raw_text = DEFAULT_CONFIG_PATH.read_text(encoding="utf-8")
+    return load_raw_yaml(raw_text, use_stdlib_only=True)
+
+
+def test_stdlib_yaml_parses_default_config_and_matches_pyyaml_if_installed():
+    raw_text = DEFAULT_CONFIG_PATH.read_text(encoding="utf-8")
+    stdlib_parsed = parse_yaml_stdlib(raw_text)
+    cfg = SafetyConfig.from_dict(stdlib_parsed)
+
+    assert cfg.limits.max_raw_bytes == 16384
+    assert cfg.limits.max_question_tokens == 1024
+    assert cfg.routes.static_response_route == "static_response"
+    assert cfg.kb_allowlist.policies == ("POLICY_1",)
+    assert cfg.kb_allowlist.libraries == ("LIBRARY_1",)
+    assert "broker_question" in cfg.guards.delimiter_tags
+    assert "<|im_start|>" in cfg.guards.qwen_special_tokens
+    assert cfg.session.persistence_enabled is False
+    assert not hasattr(cfg.session, "max_assistant_turn_chars")
+    assert cfg.scorer.provider == "stub"
+    assert cfg.scorer.revision is None
+    assert cfg.scorer.trust_remote_code is False
+    assert cfg.runtime.max_workers == 1
+
+    try:
+        import yaml  # type: ignore[import-not-found]
+    except ImportError:
+        yaml = None
+
+    if yaml is not None:
+        assert stdlib_parsed == yaml.safe_load(raw_text)
+
+
+def test_missing_config_file_fails_fast(tmp_path: Path):
+    with pytest.raises(ConfigError, match="not found"):
+        load_config(tmp_path / "does_not_exist.yaml")
+
+
+@pytest.mark.parametrize(
+    "bad_yaml",
+    [
+        "",
+        "   # only comment\n",
+        "\tlimits:\n  max_raw_bytes: 10\n",
+        "limits:\n  max_raw_bytes: 'unclosed\n",
+        "limits:\n  a: 1\n  a: 2\n",
+        "- item1\n- item2\n",
+        "invalid_line_without_colon\n",
+    ],
+)
+def test_malformed_yaml_fails_fast(bad_yaml: str):
+    with pytest.raises(ConfigError):
+        parse_yaml_stdlib(bad_yaml)
+
+
+def test_empty_qwen_special_tokens_fails_fast():
+    data = copy.deepcopy(_base_config_dict())
+    data["guards"]["qwen_special_tokens"] = []
+    with pytest.raises(ConfigError, match="qwen_special_tokens"):
+        SafetyConfig.from_dict(data)
+
+
+def test_empty_delimiter_tags_fails_fast():
+    data = copy.deepcopy(_base_config_dict())
+    data["guards"]["delimiter_tags"] = []
+    with pytest.raises(ConfigError, match="delimiter_tags"):
+        SafetyConfig.from_dict(data)
+
+
+def test_empty_kb_allowlist_fails_fast():
+    data = copy.deepcopy(_base_config_dict())
+    data["kb_allowlist"]["policies"] = []
+    with pytest.raises(ConfigError, match="policies"):
+        SafetyConfig.from_dict(data)
+
+    data2 = copy.deepcopy(_base_config_dict())
+    data2["kb_allowlist"]["libraries"] = []
+    with pytest.raises(ConfigError, match="libraries"):
+        SafetyConfig.from_dict(data2)
+
+    with pytest.raises(ConfigError):
+        KBAllowlist([], ["LIBRARY_1"])
+    with pytest.raises(ConfigError):
+        KBAllowlist(["POLICY_1"], [])
+
+
+@pytest.mark.parametrize(
+    ("tau_low", "tau"),
+    [
+        (0.80, 0.80),
+        (0.85, 0.80),
+        (-0.1, 0.80),
+        (0.40, 1.20),
+    ],
+)
+def test_invalid_thresholds_fail_fast(tau_low: float, tau: float):
+    data = copy.deepcopy(_base_config_dict())
+    data["scorer"]["tau_low"] = tau_low
+    data["scorer"]["tau"] = tau
+    with pytest.raises(ConfigError, match="tau"):
+        SafetyConfig.from_dict(data)
+
+
+def test_trust_remote_code_without_revision_fails_fast():
+    data = copy.deepcopy(_base_config_dict())
+    data["scorer"]["trust_remote_code"] = True
+    data["scorer"]["revision"] = None
+    with pytest.raises(ConfigError, match="revision"):
+        SafetyConfig.from_dict(data)
+
+    data["scorer"]["revision"] = "abc123def456"
+    cfg = SafetyConfig.from_dict(data)
+    assert cfg.scorer.trust_remote_code is True
+    assert cfg.scorer.revision == "abc123def456"
+
+
+def test_invalid_limits_and_modes_fail_fast():
+    data = copy.deepcopy(_base_config_dict())
+    data["limits"]["max_raw_bytes"] = 0
+    with pytest.raises(ConfigError):
+        SafetyConfig.from_dict(data)
+
+    data2 = copy.deepcopy(_base_config_dict())
+    data2["scorer"]["composite_mode"] = "quadruple"
+    with pytest.raises(ConfigError):
+        SafetyConfig.from_dict(data2)
+
+    data3 = copy.deepcopy(_base_config_dict())
+    data3["scorer"]["stride_tokens"] = 512
+    with pytest.raises(ConfigError):
+        SafetyConfig.from_dict(data3)
+
+    data4 = copy.deepcopy(_base_config_dict())
+    data4["limits"]["max_raw_bytes"] = True  # bool must not be accepted as int
+    with pytest.raises(ConfigError):
+        SafetyConfig.from_dict(data4)
+
+
+def test_kb_allowlist_empty_selection_vs_unknown():
+    allow = KBAllowlist(["POLICY_1"], ["LIBRARY_1"])
+    assert allow.is_valid(None, None) is True
+    assert allow.is_valid("", "") is True
+    assert allow.is_valid("POLICY_1", "LIBRARY_1") is True
+    assert allow.is_valid("POLICY_1", "") is True
+    assert allow.is_valid("UNKNOWN_POLICY", "LIBRARY_1") is False
+    assert allow.is_valid("POLICY_1", "UNKNOWN_LIB") is False
+    assert allow.is_valid("   ", "") is False
+
+
+def test_regression_yaml_double_quoted_utf8_preserved_without_mojibake():
+    yaml_text = (
+        'section:\n'
+        '  italian: "Franchigia è 500 €, dose 50 µg, 120 m²"\n'
+        '  escaped: "Linea 1\\n\\"citazione\\" \\\\ \\u00e8"\n'
+    )
+    parsed = parse_yaml_stdlib(yaml_text)
+    assert parsed["section"]["italian"] == "Franchigia è 500 €, dose 50 µg, 120 m²"
+    assert "Ã¨" not in parsed["section"]["italian"]
+    assert parsed["section"]["escaped"] == 'Linea 1\n"citazione" \\ è'

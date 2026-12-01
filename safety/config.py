@@ -1,0 +1,530 @@
+"""Typed fail-fast configuration loader for Safety Check (stdlib-compatible YAML parser)."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Mapping, Optional, Sequence
+
+try:
+    import yaml as _pyyaml  # type: ignore[import-not-found]
+except ImportError:
+    _pyyaml = None
+
+
+DEFAULT_CONFIG_PATH = Path(__file__).resolve().with_name("config.yaml")
+VALID_COMPOSITE_MODES = frozenset({"none", "single", "triple"})
+VALID_SCORER_PROVIDERS = frozenset({"stub", "prompt_guard_2", "horizon_small", "qwen3_guard_stream"})
+
+
+class ConfigError(ValueError):
+    """Raised on missing, malformed, or invalid Safety Check configuration."""
+
+
+def _strip_yaml_comment(line: str) -> str:
+    """Remove trailing YAML comments outside single or double quotes."""
+    in_single = False
+    in_double = False
+    escaped = False
+    for idx, ch in enumerate(line):
+        if escaped:
+            escaped = False
+            continue
+        if in_double:
+            if ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_double = False
+            continue
+        if in_single:
+            if ch == "'":
+                in_single = False
+            continue
+        if ch == '"':
+            in_double = True
+        elif ch == "'":
+            in_single = True
+        elif ch == "#" and (idx == 0 or line[idx - 1].isspace()):
+            return line[:idx]
+    if in_single or in_double:
+        raise ConfigError(f"Unclosed quote in YAML line: {line!r}")
+    return line
+
+
+_YAML_SIMPLE_ESCAPES: dict[str, str] = {
+    "\\": "\\",
+    '"': '"',
+    "/": "/",
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+    "0": "\x00",
+    "b": "\b",
+    "f": "\f",
+}
+
+
+def _unescape_yaml_double_quoted(inner: str) -> str:
+    """Decode YAML double-quoted escape sequences directly on str (preserves UTF-8 chars)."""
+    out: list[str] = []
+    i = 0
+    n = len(inner)
+    while i < n:
+        ch = inner[i]
+        if ch != "\\":
+            out.append(ch)
+            i += 1
+            continue
+        if i + 1 >= n:
+            raise ConfigError(f"Trailing backslash in double-quoted YAML scalar: {inner!r}")
+        esc = inner[i + 1]
+        if esc in _YAML_SIMPLE_ESCAPES:
+            out.append(_YAML_SIMPLE_ESCAPES[esc])
+            i += 2
+        elif esc in ("x", "u", "U"):
+            width = {"x": 2, "u": 4, "U": 8}[esc]
+            hex_digits = inner[i + 2 : i + 2 + width]
+            if len(hex_digits) != width:
+                raise ConfigError(f"Incomplete \\{esc} escape in YAML scalar: {inner!r}")
+            try:
+                cp = int(hex_digits, 16)
+            except ValueError as exc:
+                raise ConfigError(f"Invalid \\{esc} hex escape in YAML scalar: {inner!r}") from exc
+            if cp > 0x10FFFF or (0xD800 <= cp <= 0xDFFF):
+                raise ConfigError(f"Invalid Unicode code point in YAML scalar: {inner!r}")
+            out.append(chr(cp))
+            i += 2 + width
+        else:
+            raise ConfigError(f"Unsupported escape sequence \\{esc} in YAML scalar: {inner!r}")
+    return "".join(out)
+
+
+def _parse_yaml_scalar(raw: str) -> Any:
+    """Parse a YAML scalar value (string, bool, null, int, float, or empty list [])."""
+    val = raw.strip()
+    if val == "":
+        return ""
+    if val == "[]":
+        return []
+    if val == "{}":
+        return {}
+    if val.startswith('"') or val.startswith("'"):
+        quote = val[0]
+        if len(val) < 2 or not val.endswith(quote):
+            raise ConfigError(f"Malformed quoted scalar: {val!r}")
+        inner = val[1:-1]
+        if quote == '"':
+            return _unescape_yaml_double_quoted(inner)
+        return inner.replace("''", "'")
+    lower = val.lower()
+    if lower in ("null", "~"):
+        return None
+    if lower == "true":
+        return True
+    if lower == "false":
+        return False
+    try:
+        return int(val)
+    except ValueError:
+        pass
+    try:
+        return float(val)
+    except ValueError:
+        pass
+    if val.startswith("[") or val.startswith("{"):
+        raise ConfigError(f"Unsupported inline YAML collection syntax: {val!r}")
+    return val
+
+
+def parse_yaml_stdlib(text: str) -> dict[str, Any]:
+    """Strict zero-dependency parser for the YAML subset used by safety/config.yaml."""
+    if not isinstance(text, str):
+        raise ConfigError("YAML content must be a string")
+
+    tokens: list[tuple[int, int, str]] = []
+    for line_no, raw_line in enumerate(text.splitlines(), start=1):
+        if "\t" in raw_line[: len(raw_line) - len(raw_line.lstrip(" \t"))]:
+            raise ConfigError(f"Tabs are not allowed in YAML indentation (line {line_no})")
+        cleaned = _strip_yaml_comment(raw_line).rstrip()
+        if not cleaned.strip():
+            continue
+        indent = len(cleaned) - len(cleaned.lstrip(" "))
+        tokens.append((line_no, indent, cleaned[indent:]))
+
+    if not tokens:
+        raise ConfigError("Empty YAML configuration")
+
+    def parse_block(index: int, expected_indent: int) -> tuple[Any, int]:
+        line_no, indent, content = tokens[index]
+        if indent != expected_indent:
+            raise ConfigError(f"Unexpected indentation at line {line_no}")
+
+        if content.startswith("- ") or content == "-":
+            items: list[Any] = []
+            while index < len(tokens):
+                cur_line, cur_indent, cur_content = tokens[index]
+                if cur_indent < expected_indent:
+                    break
+                if cur_indent > expected_indent:
+                    raise ConfigError(f"Unexpected list indentation at line {cur_line}")
+                if not (cur_content.startswith("- ") or cur_content == "-"):
+                    break
+                item_str = cur_content[1:].strip()
+                if not item_str:
+                    raise ConfigError(f"Empty list item not supported at line {cur_line}")
+                items.append(_parse_yaml_scalar(item_str))
+                index += 1
+            return items, index
+
+        mapping: dict[str, Any] = {}
+        while index < len(tokens):
+            cur_line, cur_indent, cur_content = tokens[index]
+            if cur_indent < expected_indent:
+                break
+            if cur_indent > expected_indent:
+                raise ConfigError(f"Unexpected mapping indentation at line {cur_line}")
+            if cur_content.startswith("- "):
+                raise ConfigError(f"Unexpected list item inside mapping at line {cur_line}")
+            if ":" not in cur_content:
+                raise ConfigError(f"Expected 'key: value' at line {cur_line}: {cur_content!r}")
+            key_part, val_part = cur_content.split(":", 1)
+            key = key_part.strip()
+            if not key:
+                raise ConfigError(f"Empty key at line {cur_line}")
+            if key in mapping:
+                raise ConfigError(f"Duplicate YAML key {key!r} at line {cur_line}")
+            val_str = val_part.strip()
+            index += 1
+            if val_str == "":
+                if index >= len(tokens) or tokens[index][1] <= expected_indent:
+                    mapping[key] = None
+                else:
+                    child_indent = tokens[index][1]
+                    child_val, index = parse_block(index, child_indent)
+                    mapping[key] = child_val
+            else:
+                mapping[key] = _parse_yaml_scalar(val_str)
+        return mapping, index
+
+    root, next_index = parse_block(0, tokens[0][1])
+    if next_index != len(tokens):
+        raise ConfigError(f"Trailing unparsed YAML content at line {tokens[next_index][0]}")
+    if not isinstance(root, dict):
+        raise ConfigError("YAML root must be a mapping")
+    return root
+
+
+def load_raw_yaml(text: str, *, use_stdlib_only: bool = False) -> dict[str, Any]:
+    """Load YAML text using PyYAML when installed, or the strict stdlib fallback."""
+    if _pyyaml is not None and not use_stdlib_only:
+        try:
+            parsed = _pyyaml.safe_load(text)
+        except Exception as exc:
+            raise ConfigError(f"Invalid YAML syntax: {exc}") from exc
+        if not isinstance(parsed, dict):
+            raise ConfigError("YAML root must be a mapping")
+        return parsed
+    return parse_yaml_stdlib(text)
+
+
+def _require_section(data: Mapping[str, Any], key: str) -> Mapping[str, Any]:
+    val = data.get(key)
+    if not isinstance(val, Mapping):
+        raise ConfigError(f"Missing or invalid config section: {key!r}")
+    return val
+
+
+def _require_int(sec: Mapping[str, Any], key: str, *, min_value: int = 1) -> int:
+    val = sec.get(key)
+    if isinstance(val, bool) or not isinstance(val, int):
+        raise ConfigError(f"Config key {key!r} must be an int")
+    if val < min_value:
+        raise ConfigError(f"Config key {key!r} must be >= {min_value}")
+    return val
+
+
+def _require_float(
+    sec: Mapping[str, Any],
+    key: str,
+    *,
+    min_value: float = 0.0,
+    max_value: float = 1.0,
+    strict_min: bool = False,
+) -> float:
+    val = sec.get(key)
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        raise ConfigError(f"Config key {key!r} must be a number")
+    fval = float(val)
+    if strict_min:
+        if not (min_value < fval <= max_value):
+            raise ConfigError(f"Config key {key!r} must be in ({min_value}, {max_value}]")
+    else:
+        if not (min_value <= fval <= max_value):
+            raise ConfigError(f"Config key {key!r} must be in [{min_value}, {max_value}]")
+    return fval
+
+
+def _require_bool(sec: Mapping[str, Any], key: str) -> bool:
+    val = sec.get(key)
+    if not isinstance(val, bool):
+        raise ConfigError(f"Config key {key!r} must be a bool")
+    return val
+
+
+def _require_str(sec: Mapping[str, Any], key: str, *, allow_empty: bool = False) -> str:
+    val = sec.get(key)
+    if not isinstance(val, str):
+        raise ConfigError(f"Config key {key!r} must be a string")
+    if not allow_empty and not val.strip():
+        raise ConfigError(f"Config key {key!r} must be non-empty")
+    return val
+
+
+def _require_str_tuple(sec: Mapping[str, Any], key: str, *, non_empty: bool = True) -> tuple[str, ...]:
+    val = sec.get(key)
+    if not isinstance(val, Sequence) or isinstance(val, (str, bytes)):
+        raise ConfigError(f"Config key {key!r} must be a list of strings")
+    items: list[str] = []
+    for item in val:
+        if not isinstance(item, str) or not item.strip():
+            raise ConfigError(f"Config key {key!r} entries must be non-empty strings")
+        items.append(item)
+    if non_empty and not items:
+        raise ConfigError(f"Config key {key!r} cannot be empty")
+    return tuple(items)
+
+
+@dataclass(frozen=True)
+class LimitsConfig:
+    max_raw_bytes: int
+    max_question_tokens: int
+    max_history_turns: int
+    max_history_bytes: int
+    qwen_tokenizer_name: str
+
+
+@dataclass(frozen=True)
+class RoutesConfig:
+    static_response_route: str
+
+
+@dataclass(frozen=True)
+class KBAllowlistConfig:
+    policies: tuple[str, ...]
+    libraries: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if not self.policies:
+            raise ConfigError("kb_allowlist.policies cannot be empty")
+        if not self.libraries:
+            raise ConfigError("kb_allowlist.libraries cannot be empty")
+
+
+@dataclass(frozen=True)
+class GuardsConfig:
+    delimiter_tags: tuple[str, ...]
+    qwen_special_tokens: tuple[str, ...]
+    b64_min_len: int
+    hex_min_len: int
+    max_decode_candidates: int
+    max_decode_depth: int
+    printable_ratio: float
+    weak_anomaly_threshold: int
+
+
+@dataclass(frozen=True)
+class SessionConfig:
+    ttl_seconds: int
+    persistence_enabled: bool
+    persistence_count: int
+    persistence_window: int
+    security_rate_limit_count: int
+    security_rate_limit_window_s: int
+    payload_rate_limit_count: int
+    payload_rate_limit_window_s: int
+
+
+@dataclass(frozen=True)
+class ScorerConfig:
+    provider: str
+    model_path: str
+    revision: Optional[str]
+    trust_remote_code: bool
+    label_map_from_config: bool
+    window_tokens: int
+    stride_tokens: int
+    max_scorer_windows: int
+    composite_mode: str
+    tau: float
+    tau_low: float
+
+
+@dataclass(frozen=True)
+class RuntimeConfig:
+    max_workers: int
+    max_pending_tasks: int
+    timeout_ms: int
+    circuit_breaker_failures: int
+    circuit_breaker_reset_s: int
+
+
+class KBAllowlist:
+    """Fail-fast KB allow-list for selected_policy and library existence validation."""
+
+    def __init__(self, policies: Sequence[str], libraries: Sequence[str]) -> None:
+        clean_policies = frozenset(p for p in policies if isinstance(p, str) and p.strip())
+        clean_libraries = frozenset(lib for lib in libraries if isinstance(lib, str) and lib.strip())
+        if not clean_policies:
+            raise ConfigError("KB allow-list policies must be non-empty")
+        if not clean_libraries:
+            raise ConfigError("KB allow-list libraries must be non-empty")
+        self._policies = clean_policies
+        self._libraries = clean_libraries
+
+    @property
+    def policies(self) -> frozenset[str]:
+        return self._policies
+
+    @property
+    def libraries(self) -> frozenset[str]:
+        return self._libraries
+
+    def is_valid(self, selected_policy: Optional[str], library: Optional[str]) -> bool:
+        """None or '' means no selection; any non-empty value must exist in the allow-list."""
+        if selected_policy is not None and selected_policy != "":
+            if not isinstance(selected_policy, str) or selected_policy not in self._policies:
+                return False
+        if library is not None and library != "":
+            if not isinstance(library, str) or library not in self._libraries:
+                return False
+        return True
+
+
+@dataclass(frozen=True)
+class SafetyConfig:
+    limits: LimitsConfig
+    routes: RoutesConfig
+    kb_allowlist: KBAllowlistConfig
+    guards: GuardsConfig
+    session: SessionConfig
+    scorer: ScorerConfig
+    runtime: RuntimeConfig
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> SafetyConfig:
+        if not isinstance(data, Mapping):
+            raise ConfigError("Configuration root must be a mapping")
+
+        lim = _require_section(data, "limits")
+        limits = LimitsConfig(
+            max_raw_bytes=_require_int(lim, "max_raw_bytes", min_value=1),
+            max_question_tokens=_require_int(lim, "max_question_tokens", min_value=1),
+            max_history_turns=_require_int(lim, "max_history_turns", min_value=1),
+            max_history_bytes=_require_int(lim, "max_history_bytes", min_value=1),
+            qwen_tokenizer_name=_require_str(lim, "qwen_tokenizer_name"),
+        )
+
+        rt = _require_section(data, "routes")
+        routes = RoutesConfig(
+            static_response_route=_require_str(rt, "static_response_route"),
+        )
+
+        kb = _require_section(data, "kb_allowlist")
+        kb_allowlist = KBAllowlistConfig(
+            policies=_require_str_tuple(kb, "policies", non_empty=True),
+            libraries=_require_str_tuple(kb, "libraries", non_empty=True),
+        )
+
+        grd = _require_section(data, "guards")
+        guards = GuardsConfig(
+            delimiter_tags=_require_str_tuple(grd, "delimiter_tags", non_empty=True),
+            qwen_special_tokens=_require_str_tuple(grd, "qwen_special_tokens", non_empty=True),
+            b64_min_len=_require_int(grd, "b64_min_len", min_value=4),
+            hex_min_len=_require_int(grd, "hex_min_len", min_value=2),
+            max_decode_candidates=_require_int(grd, "max_decode_candidates", min_value=1),
+            max_decode_depth=_require_int(grd, "max_decode_depth", min_value=1),
+            printable_ratio=_require_float(grd, "printable_ratio", min_value=0.0, max_value=1.0, strict_min=True),
+            weak_anomaly_threshold=_require_int(grd, "weak_anomaly_threshold", min_value=0),
+        )
+
+        ses = _require_section(data, "session")
+        persistence_count = _require_int(ses, "persistence_count", min_value=1)
+        persistence_window = _require_int(ses, "persistence_window", min_value=1)
+        if persistence_count > persistence_window:
+            raise ConfigError("session.persistence_count cannot exceed session.persistence_window")
+        session = SessionConfig(
+            ttl_seconds=_require_int(ses, "ttl_seconds", min_value=1),
+            persistence_enabled=_require_bool(ses, "persistence_enabled"),
+            persistence_count=persistence_count,
+            persistence_window=persistence_window,
+            security_rate_limit_count=_require_int(ses, "security_rate_limit_count", min_value=1),
+            security_rate_limit_window_s=_require_int(ses, "security_rate_limit_window_s", min_value=1),
+            payload_rate_limit_count=_require_int(ses, "payload_rate_limit_count", min_value=1),
+            payload_rate_limit_window_s=_require_int(ses, "payload_rate_limit_window_s", min_value=1),
+        )
+
+        sc = _require_section(data, "scorer")
+        provider = _require_str(sc, "provider")
+        if provider not in VALID_SCORER_PROVIDERS:
+            raise ConfigError(f"Unsupported scorer.provider: {provider!r}")
+        revision = sc.get("revision")
+        if revision is not None and (not isinstance(revision, str) or not revision.strip()):
+            raise ConfigError("scorer.revision must be null or a non-empty commit SHA string")
+        trust_remote_code = _require_bool(sc, "trust_remote_code")
+        if trust_remote_code and not revision:
+            raise ConfigError("scorer.trust_remote_code=true requires a pinned scorer.revision commit SHA")
+        window_tokens = _require_int(sc, "window_tokens", min_value=2)
+        stride_tokens = _require_int(sc, "stride_tokens", min_value=1)
+        if stride_tokens > window_tokens:
+            raise ConfigError("scorer.stride_tokens cannot exceed scorer.window_tokens")
+        composite_mode = _require_str(sc, "composite_mode")
+        if composite_mode not in VALID_COMPOSITE_MODES:
+            raise ConfigError(f"Invalid scorer.composite_mode: {composite_mode!r}")
+        tau = _require_float(sc, "tau", min_value=0.0, max_value=1.0)
+        tau_low = _require_float(sc, "tau_low", min_value=0.0, max_value=1.0)
+        if not (0.0 <= tau_low < tau <= 1.0):
+            raise ConfigError("Thresholds must satisfy 0.0 <= tau_low < tau <= 1.0")
+        scorer = ScorerConfig(
+            provider=provider,
+            model_path=_require_str(sc, "model_path"),
+            revision=revision,
+            trust_remote_code=trust_remote_code,
+            label_map_from_config=_require_bool(sc, "label_map_from_config"),
+            window_tokens=window_tokens,
+            stride_tokens=stride_tokens,
+            max_scorer_windows=_require_int(sc, "max_scorer_windows", min_value=1),
+            composite_mode=composite_mode,
+            tau=tau,
+            tau_low=tau_low,
+        )
+
+        run = _require_section(data, "runtime")
+        runtime = RuntimeConfig(
+            max_workers=_require_int(run, "max_workers", min_value=1),
+            max_pending_tasks=_require_int(run, "max_pending_tasks", min_value=0),
+            timeout_ms=_require_int(run, "timeout_ms", min_value=1),
+            circuit_breaker_failures=_require_int(run, "circuit_breaker_failures", min_value=1),
+            circuit_breaker_reset_s=_require_int(run, "circuit_breaker_reset_s", min_value=1),
+        )
+
+        return cls(
+            limits=limits,
+            routes=routes,
+            kb_allowlist=kb_allowlist,
+            guards=guards,
+            session=session,
+            scorer=scorer,
+            runtime=runtime,
+        )
+
+
+def load_config(path: Optional[Path] = None, *, use_stdlib_only: bool = False) -> SafetyConfig:
+    """Load and fail-fast validate SafetyConfig from YAML."""
+    cfg_path = DEFAULT_CONFIG_PATH if path is None else Path(path)
+    if not cfg_path.is_file():
+        raise ConfigError(f"Configuration file not found: {cfg_path}")
+    try:
+        raw_text = cfg_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ConfigError(f"Unable to read configuration file {cfg_path}: {exc}") from exc
+    data = load_raw_yaml(raw_text, use_stdlib_only=use_stdlib_only)
+    return SafetyConfig.from_dict(data)

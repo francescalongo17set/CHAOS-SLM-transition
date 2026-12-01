@@ -1,0 +1,80 @@
+# Safety Check — Configurazione Milestone 1 (Navisio SLM Transition)
+# I 3 parametri contrassegnati con TODO(WP2) attendono conferma dal team WP2.
+
+limits:
+  max_raw_bytes: 16384
+  max_question_tokens: 1024        # TODO(WP2): calibrare sul budget residuo di Qwen3.5-4B (4.096 tok)
+  max_history_turns: 40
+  max_history_bytes: 65536
+  qwen_tokenizer_name: "Qwen/Qwen3.5-4B"
+
+routes:
+  static_response_route: "static_response"  # TODO(WP2): confermare nome rotta nel Dispatcher v2
+
+kb_allowlist:
+  policies:                        # TODO(WP2): sostituire con gli ID reali delle polizze nella KB
+    - "POLICY_1"
+  libraries:                       # TODO(WP2): sostituire con gli ID reali delle librerie nella KB
+    - "LIBRARY_1"
+
+guards:
+  delimiter_tags:                  # TODO(WP2): nomi esatti dei tag usati nel prompt di Qwen
+    - "broker_question"
+    - "policy_excerpt"
+  qwen_special_tokens:
+    - "<|im_start|>"
+    - "<|im_end|>"
+    - "<|endoftext|>"
+    - "<|object_ref_start|>"
+    - "<|object_ref_end|>"
+    - "<|box_start|>"
+    - "<|box_end|>"
+    - "<|quad_start|>"
+    - "<|quad_end|>"
+    - "<|vision_start|>"
+    - "<|vision_end|>"
+    - "<|vision_pad|>"
+    - "<|image_pad|>"
+    - "<|video_pad|>"
+    - "<tool_call>"
+    - "</tool_call>"
+    - "<tool_response>"
+    - "</tool_response>"
+    - "<think>"
+    - "</think>"
+  b64_min_len: 24
+  hex_min_len: 32
+  max_decode_candidates: 5
+  max_decode_depth: 2
+  printable_ratio: 0.85
+  weak_anomaly_threshold: 10
+
+session:
+  ttl_seconds: 3600
+  persistence_enabled: false
+  persistence_count: 2
+  persistence_window: 5
+  security_rate_limit_count: 5
+  security_rate_limit_window_s: 600
+  payload_rate_limit_count: 20
+  payload_rate_limit_window_s: 600
+
+scorer:
+  provider: "stub"                 # prompt_guard_2 | horizon_small | qwen3_guard_stream | stub
+  model_path: "./models/prompt_guard_2"
+  revision: null
+  trust_remote_code: false
+  label_map_from_config: true
+  window_tokens: 256
+  stride_tokens: 128
+  max_scorer_windows: 14
+  composite_mode: "single"         # none | single | triple
+  tau: 0.80
+  tau_low: 0.45
+
+runtime:
+  max_workers: 1
+  max_pending_tasks: 2
+  timeout_ms: 500
+  circuit_breaker_failures: 3
+  circuit_breaker_reset_s: 30

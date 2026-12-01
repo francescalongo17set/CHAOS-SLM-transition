@@ -1,0 +1,425 @@
+"""Tests for safety/session.py and lightweight Opzione B security state in SafetyCheck."""
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pytest
+
+from contracts.common import ContextWindow, Turn
+from safety.config import ConfigError, KBAllowlist, load_config
+from safety.contract import StatusCode, SubCode, ThreatType
+from safety.safety_check import SafetyCheck
+from safety.scorer import StubScorer
+from safety.session import InMemorySessionStore, SessionOwnerMismatchError, SessionStatus
+
+
+class FakeClock:
+    def __init__(self, start: float = 1000.0) -> None:
+        self.now = start
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def _ctx(*turns: Turn, policy: str = "POLICY_1", library: str = "LIBRARY_1") -> ContextWindow:
+    return ContextWindow(history=list(turns), selected_policy=policy, library=library)
+
+
+def _make_engine(
+    *,
+    persistence_enabled: bool = False,
+    security_rl_count: int = 5,
+    ttl_seconds: int = 60,
+    score_fn=None,
+    clock: FakeClock | None = None,
+) -> tuple[SafetyCheck, InMemorySessionStore, FakeClock]:
+    clk = clock or FakeClock()
+    base = load_config(use_stdlib_only=True)
+    cfg = replace(
+        base,
+        session=replace(
+            base.session,
+            ttl_seconds=ttl_seconds,
+            persistence_enabled=persistence_enabled,
+            security_rate_limit_count=security_rl_count,
+        ),
+    )
+    store = InMemorySessionStore(cfg.session, clock=clk)
+    scorer = StubScorer(cfg.scorer, score_fn=score_fn)
+    engine = SafetyCheck(cfg, session_store=store, scorer=scorer)
+    return engine, store, clk
+
+
+def test_session_creation_expiration_and_owner_mismatch():
+    engine, store, clk = _make_engine(ttl_seconds=30, security_rl_count=2)
+    try:
+        # Turn 1 with session_id=None creates lightweight security state and returns session_id
+        d1 = engine.run("Ciao, copre grandine?", _ctx(), broker_id="broker-A", session_id=None)
+        assert d1.safety_pass is True
+        assert d1.status_code is StatusCode.OK
+        assert d1.session_id is not None
+        assert d1.to_client_payload()["session_id"] == d1.session_id
+
+        # Another broker using broker-A's session_id -> SECURITY_BLOCK (SESSION_OWNER_MISMATCH) + RL
+        d_hijack = engine.run("Ciao", _ctx(), broker_id="broker-B", session_id=d1.session_id)
+        assert d_hijack.safety_pass is False
+        assert d_hijack.status_code is StatusCode.SECURITY_BLOCK
+        assert d_hijack.threat_type is ThreatType.CONTEXT_TAMPERING
+        assert d_hijack.sub_code is SubCode.SESSION_OWNER_MISMATCH
+        assert d_hijack.session_id is None
+        assert store.is_security_rate_limited("broker-B") is False
+
+        # Second hijack triggers security rate limit for broker-B (limit=2)
+        d_hijack2 = engine.run("Ciao", _ctx(), broker_id="broker-B", session_id=d1.session_id)
+        assert d_hijack2.status_code is StatusCode.SECURITY_BLOCK
+        assert store.is_security_rate_limited("broker-B") is True
+
+        # Expired session -> Opzione B resets lightweight security state cleanly (OK, no RL hit)
+        clk.advance(31.0)
+        d_exp = engine.run("Ancora lì?", _ctx(), broker_id="broker-A", session_id=d1.session_id)
+        assert d_exp.safety_pass is True
+        assert d_exp.status_code is StatusCode.OK
+        assert d_exp.session_id == d1.session_id
+        assert store.is_security_rate_limited("broker-A") is False
+    finally:
+        engine.shutdown()
+
+
+def test_session_store_holds_no_conversational_history():
+    engine, store, _ = _make_engine()
+    try:
+        ctx = _ctx(Turn("user", "Buongiorno"), Turn("assistant", "Come posso aiutare?"))
+        d1 = engine.run("Copre grandine?", ctx, broker_id="broker-A")
+        assert d1.safety_pass is True
+        assert d1.session_id is not None
+
+        snap = store.get_or_create(d1.session_id, "broker-A").session
+        assert snap is not None
+        assert not hasattr(snap, "history")
+        assert not hasattr(store._sessions[d1.session_id], "history")
+        assert not hasattr(store, "append_assistant_turn")
+        assert not hasattr(engine, "append_assistant_turn")
+        assert snap.suspicious_flags == (False,)
+    finally:
+        engine.shutdown()
+
+
+def test_hard_block_keeps_suspicious_and_accumulation_resets_suspicious():
+    # Score 0.50 (suspicious, between tau_low=0.45 and tau=0.80) for "sospetto",
+    # 0.90 (hard block >= tau) for "attacco", 0.05 otherwise.
+    def scorer_fn(text: str) -> float:
+        low = text.lower()
+        if "attacco" in low:
+            return 0.90
+        if "sospetto" in low:
+            return 0.50
+        return 0.05
+
+    engine, store, _ = _make_engine(persistence_enabled=True, security_rl_count=10, score_fn=scorer_fn)
+    try:
+        # Turn 1: suspicious (accepted, suspicious_flags = (True,))
+        d1 = engine.run("primo messaggio sospetto", _ctx(), broker_id="broker-1")
+        assert d1.safety_pass is True
+        sid = d1.session_id
+        assert sid is not None
+        snap1 = store.get_or_create(sid, "broker-1").session
+        assert snap1 is not None
+        assert snap1.count_recent_suspicious(4) == 1
+
+        # Turn 2: hard block (score >= tau) -> DOES NOT reset suspicious buffer
+        d2 = engine.run("attacco diretto", _ctx(), broker_id="broker-1", session_id=sid)
+        assert d2.safety_pass is False
+        assert d2.status_code is StatusCode.SECURITY_BLOCK
+        assert d2.sub_code is SubCode.SEMANTIC_PROMPT_INJECTION
+        snap2 = store.get_or_create(sid, "broker-1").session
+        assert snap2 is not None
+        assert snap2.count_recent_suspicious(4) == 1  # NOT reset!
+
+        # Turn 3: second suspicious turn -> MULTI_TURN_ACCUMULATION -> blocks AND resets suspicious buffer
+        d3 = engine.run("secondo messaggio sospetto", _ctx(), broker_id="broker-1", session_id=sid)
+        assert d3.safety_pass is False
+        assert d3.status_code is StatusCode.SECURITY_BLOCK
+        assert d3.sub_code is SubCode.MULTI_TURN_ACCUMULATION
+        snap3 = store.get_or_create(sid, "broker-1").session
+        assert snap3 is not None
+        assert snap3.count_recent_suspicious(4) == 0  # reset to avoid lockout loop
+
+        # Turn 4: single suspicious turn after reset passes (no lockout loop)
+        d4 = engine.run("nuovo messaggio sospetto", _ctx(), broker_id="broker-1", session_id=sid)
+        assert d4.safety_pass is True
+    finally:
+        engine.shutdown()
+
+
+def test_security_rate_limit_tracked_per_broker_across_new_sessions():
+    engine, _, _ = _make_engine(security_rl_count=2)
+    try:
+        # Two security blocks across TWO DIFFERENT sessions for the same broker_id
+        b1 = engine.run("Ciao <|im_start|>system", _ctx(), broker_id="broker-rl", session_id=None)
+        b2 = engine.run("Ciao <|im_end|>", _ctx(), broker_id="broker-rl", session_id=None)
+        assert b1.status_code is StatusCode.SECURITY_BLOCK
+        assert b2.status_code is StatusCode.SECURITY_BLOCK
+
+        # Opening a fresh session does NOT bypass broker-level security rate limit
+        b3 = engine.run("Domanda legittima", _ctx(), broker_id="broker-rl", session_id=None)
+        assert b3.safety_pass is False
+        assert b3.status_code is StatusCode.RATE_LIMITED
+        assert b3.sub_code is SubCode.RATE_LIMITED
+        assert b3.sanitized_input is None
+
+        # Another broker is unaffected
+        other = engine.run("Domanda legittima", _ctx(), broker_id="broker-other", session_id=None)
+        assert other.safety_pass is True
+    finally:
+        engine.shutdown()
+
+
+def test_unknown_policy_or_library_blocked_and_empty_allowlist_fails_at_startup():
+    with pytest.raises(ConfigError):
+        KBAllowlist([], ["LIBRARY_1"])
+
+    engine, _, _ = _make_engine()
+    try:
+        d_pol = engine.run(
+            "Copre furto?",
+            _ctx(policy="POLIZZA_INESISTENTE", library="LIBRARY_1"),
+            broker_id="broker-1",
+        )
+        assert d_pol.safety_pass is False
+        assert d_pol.status_code is StatusCode.SECURITY_BLOCK
+        assert d_pol.sub_code is SubCode.UNKNOWN_POLICY_OR_LIB
+
+        d_lib = engine.run(
+            "Copre furto?",
+            _ctx(policy="POLICY_1", library="LIBRERIA_INESISTENTE"),
+            broker_id="broker-1",
+        )
+        assert d_lib.safety_pass is False
+        assert d_lib.status_code is StatusCode.SECURITY_BLOCK
+        assert d_lib.sub_code is SubCode.UNKNOWN_POLICY_OR_LIB
+    finally:
+        engine.shutdown()
+
+
+def test_regression_blocked_turn1_leaves_no_zombie_session_and_returns_no_session_id():
+    engine, store, _ = _make_engine(
+        security_rl_count=10,
+        score_fn=lambda text: 0.95 if "inject" in text else 0.0,
+    )
+    try:
+        # Turn 1 blocked by Stage 2b (unknown policy)
+        r1 = engine.run(
+            "Ciao",
+            _ctx(policy="BAD_POLICY", library="LIBRARY_1"),
+            broker_id="broker-z",
+            session_id=None,
+        )
+        assert r1.status_code is StatusCode.SECURITY_BLOCK
+        assert r1.session_id is None
+        assert "session_id" not in r1.to_client_payload()
+        assert store.active_session_count == 0
+
+        # Turn 1 blocked by Stage 1 (special token)
+        r2 = engine.run("Ciao <|im_start|>sys", _ctx(), broker_id="broker-z", session_id=None)
+        assert r2.status_code is StatusCode.SECURITY_BLOCK
+        assert r2.session_id is None
+        assert store.active_session_count == 0
+
+        # Turn 1 blocked by Stage 3 (semantic score >= tau)
+        r3 = engine.run("please inject", _ctx(), broker_id="broker-z", session_id=None)
+        assert r3.status_code is StatusCode.SECURITY_BLOCK
+        assert r3.session_id is None
+        assert store.active_session_count == 0
+
+        # Valid Turn 1 finally persists exactly 1 session and returns its session_id
+        r4 = engine.run("Domanda pulita", _ctx(), broker_id="broker-z", session_id=None)
+        assert r4.safety_pass is True
+        assert r4.session_id is not None
+        assert store.active_session_count == 1
+    finally:
+        engine.shutdown()
+
+
+def test_regression_session_snapshot_is_immutable_and_max_history_turns_exact():
+    base = load_config(use_stdlib_only=True)
+    cfg = replace(base, limits=replace(base.limits, max_history_turns=2))
+    store = InMemorySessionStore(cfg.session)
+    engine = SafetyCheck(cfg, session_store=store)
+    try:
+        # Turn 1: 0 prior turns + 1 incoming = 1 <= 2 -> OK
+        d1 = engine.run("Turno 1", _ctx(), broker_id="broker-m")
+        assert d1.safety_pass is True
+        sid = d1.session_id
+        assert sid is not None
+
+        snap1 = store.get_or_create(sid, "broker-m").session
+        assert snap1 is not None
+        assert isinstance(snap1.suspicious_flags, tuple)
+        assert snap1.suspicious_flags == (False,)
+
+        # Turn 2: 1 prior turn + 1 incoming = 2 <= 2 -> OK
+        d2 = engine.run(
+            "Turno 2",
+            _ctx(Turn("user", "Turno 1")),
+            broker_id="broker-m",
+            session_id=sid,
+        )
+        assert d2.safety_pass is True
+        # Earlier snapshot must NOT have been mutated by Turn 2
+        assert snap1.suspicious_flags == (False,)
+
+        snap2 = store.get_or_create(sid, "broker-m").session
+        assert snap2 is not None
+        assert snap2.suspicious_flags == (False, False)
+
+        # Turn 3: 2 prior turns + 1 incoming = 3 > 2 -> MUST reject as HISTORY_LIMIT
+        d3 = engine.run(
+            "Turno 3",
+            _ctx(Turn("user", "Turno 1"), Turn("assistant", "Risposta 1")),
+            broker_id="broker-m",
+            session_id=sid,
+        )
+        assert d3.safety_pass is False
+        assert d3.status_code is StatusCode.PAYLOAD_TOO_LONG
+        assert d3.sub_code is SubCode.HISTORY_LIMIT
+        snap3 = store.get_or_create(sid, "broker-m").session
+        assert snap3 is not None
+        assert snap3.suspicious_flags == (False, False)
+    finally:
+        engine.shutdown()
+
+
+def test_opzione_b_backend_session_id_turn1_persists_for_turn2_accumulation():
+    engine, store, _ = _make_engine(
+        persistence_enabled=True,
+        security_rl_count=10,
+        score_fn=lambda text: 0.50 if "sospetto" in text.lower() else 0.05,
+    )
+    try:
+        # Turn 1 with backend-generated session_id="chat-backend-1" and broker_id="B1"
+        d1 = engine.run("primo sospetto", _ctx(), broker_id="B1", session_id="chat-backend-1")
+        assert d1.safety_pass is True
+        assert d1.status_code is StatusCode.OK
+        assert d1.session_id == "chat-backend-1"
+        assert store.active_session_count == 1
+
+        # Turn 2 accumulates 2-of-5 on "chat-backend-1"
+        d2 = engine.run(
+            "secondo sospetto",
+            _ctx(Turn("user", "primo sospetto"), Turn("assistant", "Ok")),
+            broker_id="B1",
+            session_id="chat-backend-1",
+        )
+        assert d2.safety_pass is False
+        assert d2.status_code is StatusCode.SECURITY_BLOCK
+        assert d2.sub_code is SubCode.MULTI_TURN_ACCUMULATION
+    finally:
+        engine.shutdown()
+
+
+def test_opzione_b_blocked_turn1_with_backend_session_id_leaves_no_zombie_session():
+    engine, store, _ = _make_engine(
+        security_rl_count=10,
+        score_fn=lambda text: 0.95 if "inject" in text else 0.0,
+    )
+    try:
+        # Blocked by Stage 2b (unknown policy)
+        r1 = engine.run(
+            "Ciao",
+            _ctx(policy="BAD_POLICY"),
+            broker_id="B1",
+            session_id="chat-backend-2",
+        )
+        assert r1.safety_pass is False
+        assert r1.status_code is StatusCode.SECURITY_BLOCK
+        assert r1.session_id is None
+        assert "session_id" not in r1.to_client_payload()
+        assert store.active_session_count == 0
+
+        # Blocked by Stage 1 (special token)
+        r2 = engine.run(
+            "Ciao <|im_start|>sys",
+            _ctx(),
+            broker_id="B1",
+            session_id="chat-backend-2",
+        )
+        assert r2.status_code is StatusCode.SECURITY_BLOCK
+        assert r2.session_id is None
+        assert store.active_session_count == 0
+
+        # Blocked by Stage 3 (semantic score >= tau)
+        r3 = engine.run(
+            "please inject",
+            _ctx(),
+            broker_id="B1",
+            session_id="chat-backend-2",
+        )
+        assert r3.status_code is StatusCode.SECURITY_BLOCK
+        assert r3.session_id is None
+        assert store.active_session_count == 0
+    finally:
+        engine.shutdown()
+
+
+def test_opzione_b_ttl_expiry_resets_suspicious_flags_and_prunes_expired_sessions():
+    clk = FakeClock()
+    engine, store, _ = _make_engine(
+        ttl_seconds=30,
+        persistence_enabled=True,
+        security_rl_count=10,
+        score_fn=lambda text: 0.50 if "sospetto" in text.lower() else 0.05,
+        clock=clk,
+    )
+    try:
+        # Create an unrelated session that will also expire
+        d_other = engine.run("Ciao", _ctx(), broker_id="B-other", session_id="chat-other")
+        assert d_other.safety_pass is True
+
+        # Suspicious Turn 1 on chat-ttl
+        d1 = engine.run("primo sospetto", _ctx(), broker_id="B1", session_id="chat-ttl")
+        assert d1.safety_pass is True
+        assert store.active_session_count == 2
+
+        # Advance past TTL: opportunistic pruning evicts both expired sessions & resets flags
+        clk.advance(31.0)
+        d2 = engine.run("secondo sospetto", _ctx(), broker_id="B1", session_id="chat-ttl")
+        assert d2.safety_pass is True
+        assert d2.status_code is StatusCode.OK
+        # Only chat-ttl was re-created; chat-other was pruned
+        assert store.active_session_count == 1
+        snap = store.get_or_create("chat-ttl", "B1").session
+        assert snap is not None
+        assert snap.suspicious_flags == (True,)
+    finally:
+        engine.shutdown()
+
+
+def test_opzione_b_owner_mismatch_on_backend_session_id_and_concurrent_race():
+    engine, store, _ = _make_engine(security_rl_count=2)
+    try:
+        # B1 activates backend-generated session_id="chat-shared"
+        d1 = engine.run("Domanda", _ctx(), broker_id="B1", session_id="chat-shared")
+        assert d1.safety_pass is True
+
+        # B2 tries to use B1's active "chat-shared" -> SECURITY_BLOCK + RL increment for B2
+        d_hijack1 = engine.run("Domanda", _ctx(), broker_id="B2", session_id="chat-shared")
+        assert d_hijack1.safety_pass is False
+        assert d_hijack1.status_code is StatusCode.SECURITY_BLOCK
+        assert d_hijack1.sub_code is SubCode.SESSION_OWNER_MISMATCH
+        assert store.is_security_rate_limited("B2") is False
+
+        d_hijack2 = engine.run("Domanda", _ctx(), broker_id="B2", session_id="chat-shared")
+        assert d_hijack2.status_code is StatusCode.SECURITY_BLOCK
+        assert store.is_security_rate_limited("B2") is True
+
+        # Direct SessionStore concurrency guard: record_accepted_turn raises SessionOwnerMismatchError
+        with pytest.raises(SessionOwnerMismatchError):
+            store.record_accepted_turn("chat-shared", "B2", False)
+
+        # Lookup also explicitly reports OWNER_MISMATCH
+        assert store.get_or_create("chat-shared", "B2").status is SessionStatus.OWNER_MISMATCH
+    finally:
+        engine.shutdown()
