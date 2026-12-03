@@ -9,7 +9,8 @@ Brief: `confidence_calibration.md` (the plan). This file records what has been d
 | 1. Reproduce known test numbers | Done (`sanity_check.py`) |
 | 2. Calibration prerequisites | Done (`calibration.py`) |
 | 3. Aggregators A–E, H, tests, validation comparison | Done (`confidence.py`, `test_confidence.py`, `run_confidence_sweep.py`) |
-| 4. Grouped 5-fold out-of-fold (OOF) predictions on train+validation | **Not started. Next.** |
+| 4a. Fold assignment (`build_oof_folds.py` → `oof_folds.json`) | Done 27 Nov. Grouped by `family` only (owner choice): grouping on family+bundle_id+pair_id collapses train+validation into 9 components, so 149 of 925 bundles and 44 of 358 pairs straddle folds. Mention in RESULTS.md. Owner decisions: tolerance 5%, gate low-confidence refuse/quick_reply by τ, complexity retrain only if needed. |
+| 4b. Train 5 fold models and score held-out folds | Code ready, **not run** (`oof_laya.py`, `make_bundle_oof.py`, `test_oof_laya.py`). Data prep and fold plumbing tested locally; train/score need `laya` and a T4 and have not been executed. Run on Kaggle: `python make_bundle_oof.py`, upload `dist/laya-oof-bundle` as a private Dataset, then `python orchestrator/confidence/oof_laya.py run --fold all --out /kaggle/working/oof` (about 15 min per fold, resumable). Recipe = laya-ft-multilingual-a with epoch fixed at 4 and development = calibration part. |
 | 5. Refit temperatures, choose formula and τ on OOF, Wilson/Clopper-Pearson bound | Not started |
 | 6. Freeze `config/confidence.json`, run test **once** | Not started. **Test has not been read by any sweep code.** |
 | 7. `RESULTS.md`, WP3 paragraph, top-20 unsafe and false-refusal audit list | Not started |
