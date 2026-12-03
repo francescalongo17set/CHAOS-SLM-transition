@@ -1,6 +1,12 @@
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def stub_router(monkeypatch):
+    """Tests never load the real router (needs laya, torch and the 650 MB checkpoint)."""
+    monkeypatch.setenv("ORCH_BACKEND", "stub")
+
+
 @pytest.fixture
 def knowledge_base(tmp_path, monkeypatch):
     """Fake embedder, temporary store, two seeded policy chunks."""

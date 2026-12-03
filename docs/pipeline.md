@@ -2,7 +2,7 @@
 
 Find your part below. It tells you which folder is yours, what you receive and what you must give back.
 
-> Today every part is a placeholder: nothing is filtered, answered or checked for real yet.
+> State on 3 Dec 2026: the **orchestrator** (Laya router, confidence, dispatcher) and the **RAG retrieval** are real. Safety, quick reply, the answer writer, agentic and verification are placeholders: nothing is filtered, answered or checked for real yet. An HTTP API in `api/` lets the UI talk to the pipeline.
 
 ## How a question travels
 
@@ -51,6 +51,18 @@ Find your part below. It tells you which folder is yours, what you receive and w
 - **Contract and example:** `contracts/orchestrator.py`, `contracts/examples/orchestrator.json`
 - **Also yours:** `orchestrator/baselines/` and `orchestrator/fine-tuning/` (model experiments)
 
+How it works (all in `orchestrator/src/orch/`):
+
+| File | What it does |
+|---|---|
+| `model.py` | Loads the fine-tuned Laya (`laya-ft-multilingual-a`) in process and returns the probabilities of the three heads (scope, feature, complexity). The weights are checked against their sha256. `ORCH_BACKEND=stub` skips the model. `ORCH_MODEL_DIR` sets the checkpoint folder. |
+| `questions.py` | The three questions the model was trained on. Wording and option order are part of the model. A test compares them with the baselines YAML. |
+| `confidence.py` | Confidence = formula D (weighted geometric mean of the calibrated top probabilities, weights 5:1:5) with the frozen temperatures from `confidence.json`. **Provisional**: to be refit on a human-verified gold set. |
+| `dispatcher.py` | The v2 rule table (4 routes), plus the override: a `lightweight` prediction with confidence at or below tau goes to `agentic`. `refuse` and `quick_reply` are never overridden. |
+| `run.py` | Question and history -> probabilities -> labels -> confidence -> route. Tau comes from the input, or the frozen 0.9205 when `None`; 0 or below switches the override off. |
+
+The model sees `{"available_docs": [...], "history": [...], "request": "..."}` as one JSON line, as in training. `available_docs` is the list of seeded policies. On a laptop a decision takes about 150 to 300 ms after a load of about 5 to 10 s. The output also carries `head_probs` for the prediction log.
+
 For example, "How much notice is needed for direct payment?" is a single lookup, so the answer could be: path `lightweight`, confidence `0.91`.
 
 ## Quick reply
@@ -97,6 +109,17 @@ Nobody owns this one. It is a fixed message in `pipeline/run.py`.
 ## Shared libraries
 
 `rag/` (parsing, chunking, embedding, vector store, retrieval) is shared by `lightweight` and `agentic`. It is the one folder systems may import, and it imports no system. Types are in `contracts/rag.py`. Plan: [`rag-implementation-plan.md`](rag-implementation-plan.md).
+
+## API (for the UI)
+
+`api/app.py` is the HTTP layer the UI talks to. It only translates: it builds the context from the request, calls `pipeline.run_detailed` and maps the result to the UI's answer shape (route, status, sources, verification). It holds no system code.
+
+- `GET /policies`: the seeded policies, one clause per chunk, so every source an answer cites opens in the reader.
+- `POST /answers`: one question. `conversationId` becomes the session id. A retry with the same `requestId` returns the first answer.
+- The pipeline's `run_detailed()` returns the answer together with the route, safety code, confidence and verification verdict. The API maps these to the UI's route names, statuses and sources. Verification shows `unavailable` until the real check exists (`VERIFICATION_LIVE` in `api/mapping.py`).
+- Policies come from the seeded knowledge base: one policy per document, one clause per chunk, so a cited source opens its passage in the reader.
+- Requests run one at a time, and a retry with the same `requestId` returns the first answer without running again.
+- Step-by-step setup, start-up commands for the backend and the UI, and troubleshooting: [`running-locally.md`](running-locally.md).
 
 ## Connecting the parts
 
