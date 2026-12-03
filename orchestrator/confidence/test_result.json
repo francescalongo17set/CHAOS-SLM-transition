@@ -1,0 +1,29 @@
+{
+  "D": {
+    "tau": 0.9205,
+    "sent": 82,
+    "unsafe": 3,
+    "by_gold": {
+      "agentic": 2,
+      "refuse": 1
+    },
+    "unsafe_rate": 0.0366,
+    "wilson_ub": 0.1021,
+    "coverage_of_predicted_lw": 0.371
+  },
+  "A_min": {
+    "tau": 0.8687,
+    "sent": 119,
+    "unsafe": 6,
+    "by_gold": {
+      "agentic": 5,
+      "refuse": 1
+    },
+    "unsafe_rate": 0.0504,
+    "wilson_ub": 0.1056,
+    "coverage_of_predicted_lw": 0.538
+  },
+  "predicted_lightweight": 221,
+  "predicted_lightweight_unsafe": 31,
+  "tolerance": 0.1
+}

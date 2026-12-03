@@ -1,6 +1,6 @@
 # Progress and handoff for the next agent (confidence and τ for Laya)
 
-Brief: `confidence_calibration.md` (the plan). This file records what has been done, what was found, and what to do next. Last updated 25 Nov 2026. Everything lives in this folder; nothing outside it was written.
+Brief: `confidence_calibration.md` (the plan). This file records what has been done, what was found, and what to do next. Last updated 3 Dec 2026. Read `RESULTS.md` and `HANDOFF.md` first for the current state. Everything lives in this folder; nothing outside it was written.
 
 ## Status
 
@@ -10,10 +10,10 @@ Brief: `confidence_calibration.md` (the plan). This file records what has been d
 | 2. Calibration prerequisites | Done (`calibration.py`) |
 | 3. Aggregators A–E, H, tests, validation comparison | Done (`confidence.py`, `test_confidence.py`, `run_confidence_sweep.py`) |
 | 4a. Fold assignment (`build_oof_folds.py` → `oof_folds.json`) | Done 27 Nov. Grouped by `family` only (owner choice): grouping on family+bundle_id+pair_id collapses train+validation into 9 components, so 149 of 925 bundles and 44 of 358 pairs straddle folds. Mention in RESULTS.md. Owner decisions: tolerance 5%, gate low-confidence refuse/quick_reply by τ, complexity retrain only if needed. |
-| 4b. Train 5 fold models and score held-out folds | Code ready, **not run** (`oof_laya.py`, `make_bundle_oof.py`, `test_oof_laya.py`). Data prep and fold plumbing tested locally; train/score need `laya` and a T4 and have not been executed. Run on Kaggle: `python make_bundle_oof.py`, upload `dist/laya-oof-bundle` as a private Dataset, then `python orchestrator/confidence/oof_laya.py run --fold all --out /kaggle/working/oof` (about 15 min per fold, resumable). Recipe = laya-ft-multilingual-a with epoch fixed at 4 and development = calibration part. |
-| 5. Refit temperatures, choose formula and τ on OOF, Wilson/Clopper-Pearson bound | Not started |
-| 6. Freeze `config/confidence.json`, run test **once** | Not started. **Test has not been read by any sweep code.** |
-| 7. `RESULTS.md`, WP3 paragraph, top-20 unsafe and false-refusal audit list | Not started |
+| 4b. Train 5 fold models and score held-out folds | Done. All 5 folds valid (`oof_runs/fold-0..4/`). |
+| 5. Refit temperatures, choose formula and τ on OOF, Wilson bound | Done (`oof_analysis.py`). No formula certifies 5%. Owner chose D (weighted geometric mean) with provisional weights 5:1:5, to be refit on a human-verified gold set. |
+| 6. Freeze `config/confidence.json`, run test **once** | Done 3 Dec (`freeze_config.py`, `run_test.py`, `test_result.json`). τ = 0.9205 at 10% tolerance. Test: 82 sent, 3 unsafe (3.7%), Wilson upper bound 10.2%. Do not rerun. |
+| 7. `RESULTS.md`, WP3 paragraph, audit list | Done (`RESULTS.md`, `audit_list.csv`). 7 of 86 audit rows judged. |
 | 8. Dispatcher patch behind a flag | Only if the team agrees |
 
 ## How to run
@@ -62,6 +62,8 @@ AUROC for "gold is lightweight", paired bootstrap difference vs A over bundles:
 - Scope gate H (validation): θ=0.02 catches 3 of 4 unsafe refuse rows plus 1 quick_reply but loses 12 clean Lightweight rows (18 with val-fit probs); θ ≥ 0.1 catches almost nothing. Consistent with the test finding that missed refuse rows have P(out_of_scope) < 0.03. The scope head is the lever, not a gate.
 
 ## Do next (in order)
+
+**Superseded 3 Dec 2026.** Steps 1–6 below are done. What remains: collect the human-verified gold set, then follow the recalibration plan in `RESULTS.md` §9. The refuse gate is left out (owner decision). The list below is the original plan, kept for reference.
 
 1. **Ask the team** (Q1, Q2, Q5 in the brief; Q3 and Q4 are answered above): unsafe-rate tolerance (2% or 5%), whether low-confidence refuse/quick_reply should be gated by τ, and whether complexity is retrained first. If complexity is retrained, redo everything after it.
 2. **Build grouped 5-fold OOF** on train+validation, grouping by `support.family`, `bundle_id` and `pair_id` so contrastive pairs and families never straddle folds (union-find over the three keys). Train each fold with `fine-tuning/laya/train_laya.py` (about 15 minutes on a Kaggle T4), score the held-out fold with the same inference path as the test run, store logs in the same JSONL schema. Pin the same recipe as `laya-ft-multilingual-a` (4 epochs, seed 0, same learning rates). Decide how to handle epoch selection without leaking: use a fixed 4 epochs, not per-fold selection on the held-out fold. Note OOF models see 80% of the data and will be slightly less confident than the final model; say so in RESULTS.md.

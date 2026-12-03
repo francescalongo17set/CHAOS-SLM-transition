@@ -1,0 +1,50 @@
+{
+  "status": "PROVISIONAL: weights and tau to be refit on a human-verified gold set; training data is synthetic",
+  "date": "2026-12-03",
+  "seed": 0,
+  "convention": "confidence > tau -> Lightweight, <= tau -> Agentic",
+  "source": "pooled out-of-fold predictions on train+validation (5 family-grouped folds), test split not read",
+  "tolerance": 0.1,
+  "bound": "Wilson 95% upper bound",
+  "oof_predicted_lightweight": 885,
+  "oof_unsafe": 152,
+  "temperatures": {
+    "scope_check": 7.0463,
+    "feature_classification": 6.1715,
+    "complexity_estimation": 9.6747
+  },
+  "logged_temperature": 5.0,
+  "temperature_note": "calibrated = retemper(retemper(logged, 5.0), 1/T_h); fitted on all OOF folds, unclamped",
+  "formula": "D_wgeo",
+  "weights": {
+    "scope_check": 5,
+    "feature_classification": 1,
+    "complexity_estimation": 5
+  },
+  "tau_D": {
+    "tau": 0.9205,
+    "oof_sent": 598,
+    "oof_coverage": 0.676,
+    "oof_unsafe": 45,
+    "oof_wilson_ub": 0.0992,
+    "nested_sent": 578,
+    "nested_unsafe_rate": 0.0796
+  },
+  "baseline": {
+    "formula": "A_min",
+    "tau": 0.8687,
+    "oof_sent": 575,
+    "oof_coverage": 0.65,
+    "oof_unsafe": 43,
+    "oof_wilson_ub": 0.0992,
+    "nested_sent": 555,
+    "nested_unsafe_rate": 0.0757
+  },
+  "refuse_gate": "not used (owner decision)",
+  "packages": {
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1"
+  },
+  "python": "3.14.7"
+}
