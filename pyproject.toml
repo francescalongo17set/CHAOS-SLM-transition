@@ -1,3 +1,3 @@
 [tool.pytest.ini_options]
 pythonpath = [".", "orchestrator/src"]
-testpaths = ["pipeline/tests"]  # baselines and fine-tuning keep their own environments
+testpaths = ["pipeline/tests", "lightweight/fine-tuning/common/tests", "evaluation/golden_set/tests"]  # orchestrator baselines and fine-tuning keep their own environments

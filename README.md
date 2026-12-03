@@ -19,7 +19,7 @@ Each system has its own folder and one entry point `run(XIn) -> XOut`, typed in 
 | [`data-generation/`](data-generation/) | Specs (`instructions/`) and the data build (`data/`): code, chunks, plan, final datasets, data card |
 | [`orchestrator/baselines/`](orchestrator/baselines/) | Zero-shot baselines for the orchestrator: shared package, Kev and Laya pipelines, run logs and reports |
 | [`orchestrator/fine-tuning/`](orchestrator/fine-tuning/) | Fine-tuning of the best baseline (Kev-0.8B): shared data step, training and calibration code, plans |
-| [`lightweight/`](lightweight/) | RAG + answer writer (stub). `notebooks/` holds the early notebook: prompting Qwen2.5-1.5B-Instruct for grounded QA over policy chunks |
+| [`lightweight/`](lightweight/) | RAG + answer writer: Qwen3.5-4B LoRA. Shared data step and scoring (`fine-tuning/common/`), Kaggle notebooks, zero-shot baselines (Qwen, Llama) and LoRA run logs. Pipeline entry point still a stub |
 | [`contracts/`](contracts/) | Typed In/Out of every system, with examples |
 | [`pipeline/`](pipeline/) | The only code that composes systems |
 | [`safety/`](safety/), [`orchestrator/src/`](orchestrator/src/), [`quick_reply/`](quick_reply/), [`agentic/`](agentic/), [`verification/`](verification/) | One system each (stubs) |
@@ -70,6 +70,24 @@ Test set, 593 rows, one run each (v2):
 - The code and plans are still on dataset v1. Decide whether to rebuild the data step for v2 before running more.
 - Laya and Kev-4B fine-tuning have not started.
 - Start from `plans/HANDOFF.md`.
+
+## 4. Answer writer (`lightweight/`)
+
+- Qwen3.5-4B with a LoRA adapter writes a JSON answer (`risposta`, `fonte`, `chunk_ids`) from the 5 passages retrieved by bge-m3, or `Non indicato nei documenti.`.
+- Trained on 746 rows of the v2 train split, evaluated once on the 493 test questions (Zurich Impresa). Llama-3.2-3B is kept as a zero-shot benchmark only.
+
+| test, 493 questions | Llama-3.2-3B zero-shot | Qwen3.5-4B zero-shot | Qwen3.5-4B + LoRA |
+|---|---|---|---|
+| accuracy (automatic estimate) | 16.6% | 67.1% | **74.4%** |
+| mean latency per answer (T4) | 6.7 s | 7.5 s | **5.9 s** |
+| valid JSON | 250 | 458 | **489** |
+| correct abstention (of 97) | 2 | 83 | **90** |
+| answer with aligned citation (of 396) | 108 | 306 | **349** |
+
+- The LoRA gains come from format, citations and abstentions; it does not find the right fact more often than zero-shot Qwen (see the paired test in the lightweight README). Run B (5 retrieved chunks, 3 epochs) is ready to run.
+- The data step is rebuilt in code and checked byte for byte against the files used on Kaggle; every summary is recomputed from the committed predictions by `pytest`.
+- `lightweight/src/run.py` is still a stub (retrieval and model not wired in).
+- Start from [`lightweight/README.md`](lightweight/README.md).
 
 ## Working rules
 
