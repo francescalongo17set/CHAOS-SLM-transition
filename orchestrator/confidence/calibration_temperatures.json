@@ -1,0 +1,12 @@
+{
+ "fit_on": "validation",
+ "temperature_unclamped_val_fit": {
+  "scope_check": 5.5,
+  "feature_classification": 4.789,
+  "complexity_estimation": 6.807
+ },
+ "shipped": {
+  "choice": 5.0,
+  "note": "fitted 5.62 on train-calibration, clamped to 5.0"
+ }
+}

@@ -1,0 +1,23 @@
+head,variant,split,n,acc,conf,ece,brier,nll
+scope_check,raw,validation,298,0.9463,0.9991,0.0528,0.1042,0.7136
+scope_check,raw,test,593,0.9595,0.9968,0.0387,0.0795,0.5872
+scope_check,shipped_T5,validation,298,0.9463,0.9691,0.0228,0.0878,0.1758
+scope_check,shipped_T5,test,593,0.9595,0.9657,0.0188,0.0741,0.1552
+scope_check,val_fit_T5.50,validation,298,0.9463,0.9588,0.0141,0.0863,0.1738
+scope_check,val_fit_T5.50,test,593,0.9595,0.9557,0.0125,0.0735,0.1553
+feature_classification,raw,validation,298,0.9329,0.9962,0.0684,0.1334,0.8646
+feature_classification,raw,test,593,0.8887,0.9912,0.1036,0.2124,1.3417
+feature_classification,shipped_T5,validation,298,0.9329,0.9378,0.0151,0.1059,0.2443
+feature_classification,shipped_T5,test,593,0.8887,0.9132,0.0306,0.175,0.3703
+feature_classification,val_fit_T4.79,validation,298,0.9329,0.9452,0.0227,0.1065,0.2436
+feature_classification,val_fit_T4.79,test,593,0.8887,0.9217,0.038,0.1763,0.372
+complexity_estimation,raw,validation,224,0.9152,0.9933,0.0782,0.1533,0.9365
+complexity_estimation,raw,test,444,0.8806,0.9932,0.1138,0.2198,1.6658
+complexity_estimation,shipped_T5,validation,224,0.9152,0.961,0.0458,0.1268,0.2305
+complexity_estimation,shipped_T5,test,444,0.8806,0.9644,0.0838,0.1913,0.3724
+complexity_estimation,val_fit_T6.81,validation,224,0.9152,0.9313,0.0332,0.1209,0.2133
+complexity_estimation,val_fit_T6.81,test,444,0.8806,0.936,0.0554,0.1806,0.315
+complexity_estimation,platt,validation,224,0.9196,0.9273,0.01,0.1272,0.2365
+complexity_estimation,platt,test,444,0.8874,0.9299,0.0428,0.1871,0.3337
+complexity_estimation,isotonic(in-sample on val),validation,224,0.933,0.933,0.0,0.102,0.1669
+complexity_estimation,isotonic(in-sample on val),test,444,0.8896,0.9344,0.0474,0.1757,0.8813

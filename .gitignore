@@ -63,3 +63,5 @@ data-generation/data/index/*.npy
 orchestrator/baselines/dist/
 
 orchestrator/fine-tuning/dist/
+orchestrator/confidence/dist/
+orchestrator/confidence/oof_runs/fold-*/data/

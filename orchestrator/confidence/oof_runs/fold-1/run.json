@@ -1,0 +1,36 @@
+{
+ "run_id": "laya-oof-fold-1",
+ "pipeline": "laya",
+ "model_id": "convaiinnovations/laya/multilingual fine-tuned (laya-oof-fold-1)",
+ "model_revision": "ft:a0ff39c507d95c6a",
+ "dtype": "fp16",
+ "device": "Tesla T4",
+ "gpu_count": 2,
+ "python": "3.13.16",
+ "libraries": {
+  "laya": "0.4.31",
+  "torch": "2.11.0+cu130",
+  "transformers": "5.20.2"
+ },
+ "platform": "kaggle",
+ "latency_mode": "in_process",
+ "question_config": "questions.en.yaml (sha256 eb2cfd38c102b218e990f2d361791e7ebaed725314fbed770bcf9c4a84b1a753)",
+ "state_template": "p-01",
+ "data_manifest_sha256": {
+  "train": "de32cdf490cb81603b649b4cc386faecece528f76a54baa3cbacd59a6b8f63fa",
+  "validation": "377d9873ae226a22737e07e58ddeaa13f410d4eaefa60f7c22fef00acd01d66c"
+ },
+ "load_time_s": 4.35,
+ "model_size": {
+  "params_total": 321908995,
+  "params_method": "sum of numel over agent.model.parameters() (encoder + decision head)",
+  "disk_mb": 0.0,
+  "peak_gpu_mem_mb": 6189.2,
+  "peak_host_ram_mb": 4063.4
+ },
+ "max_len": 1024,
+ "head_max_len": 256,
+ "started_at": "2026-11-27T16:43:32+00:00",
+ "ended_at": null,
+ "notes": "v2: one predict() call per row (scope, feature, complexity; no slot questions); input_native is Laya's usage.input_tokens. Probabilities as shipped: Laya applies the checkpoint's temperatures inside predict() and does not report them, so temperature_applied is null."
+}
