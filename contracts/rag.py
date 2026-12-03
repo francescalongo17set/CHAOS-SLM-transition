@@ -62,3 +62,11 @@ class Decision:
 
     need_more: bool
     query: Optional[str] = None  # question to run against the RAG when need_more
+
+
+@dataclass(frozen=True)
+class IngestResult:
+    doc_id: str
+    n_chunks: int  # chunks inserted
+    n_dropped: int = 0  # chunks the safety check rejected
+    note: str = ""  # shown to the broker when something went wrong or the document was only partly ingested
