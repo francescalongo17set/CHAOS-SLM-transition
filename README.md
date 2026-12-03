@@ -6,11 +6,11 @@ Small language models (SLMs) for an Italian insurance assistant. The repo covers
 2. **Orchestrator**: a model that reads a user request and decides how to handle it (the router).
 3. **Answer writer**: a model that answers questions from retrieved policy text (QA).
 
-Last updated: 14 Nov 2026.
+Last updated: 3 Dec 2026.
 
 ## Pipeline
 
-Each system has its own folder and one entry point `run(XIn) -> XOut`, typed in `contracts/`. See [docs/pipeline.md](docs/pipeline.md) and [CONTRIBUTING.md](CONTRIBUTING.md). The systems are stubs for now.
+Each system has its own folder and one entry point `run(XIn) -> XOut`, typed in `contracts/`. See [docs/pipeline.md](docs/pipeline.md) and [CONTRIBUTING.md](CONTRIBUTING.md). The orchestrator (fine-tuned Laya router, confidence and dispatcher) and the RAG retrieval are real; safety, quick reply, the answer writer, agentic and verification are stubs. To run everything locally, see [docs/running-locally.md](docs/running-locally.md).
 
 ## Repository layout
 
@@ -19,12 +19,15 @@ Each system has its own folder and one entry point `run(XIn) -> XOut`, typed in 
 | [`data-generation/`](data-generation/) | Specs (`instructions/`) and the data build (`data/`): code, chunks, plan, final datasets, data card |
 | [`orchestrator/baselines/`](orchestrator/baselines/) | Zero-shot baselines for the orchestrator: shared package, Kev and Laya pipelines, run logs and reports |
 | [`orchestrator/fine-tuning/`](orchestrator/fine-tuning/) | Fine-tuning of the best baseline (Kev-0.8B): shared data step, training and calibration code, plans |
-| [`lightweight/`](lightweight/) | RAG + answer writer (stub). `notebooks/` holds the early notebook: prompting Qwen2.5-1.5B-Instruct for grounded QA over policy chunks |
+| [`lightweight/`](lightweight/) | RAG + answer writer (retrieval is real, the writer is a stub). `notebooks/` holds the early notebook: prompting Qwen2.5-1.5B-Instruct for grounded QA over policy chunks |
 | [`rag/`](rag/) | Shared RAG module (parse, chunk, embed, store, retrieve) used by `lightweight` and `agentic`. Build the seeded store with `python -m rag.build_kb`. Plan and deviations: [docs/rag-implementation-plan.md](docs/rag-implementation-plan.md) |
 | [`contracts/`](contracts/) | Typed In/Out of every system, with examples |
 | [`pipeline/`](pipeline/) | The only code that composes systems |
-| [`safety/`](safety/), [`orchestrator/src/`](orchestrator/src/), [`quick_reply/`](quick_reply/), [`agentic/`](agentic/), [`verification/`](verification/) | One system each (stubs) |
-| [`mlops/`](mlops/), [`ui/`](ui/) | Training/registry scripts and Gradio app (stubs) |
+| [`orchestrator/src/`](orchestrator/src/) | The orchestrator: Laya router (`model.py`), confidence (`confidence.py`), dispatcher (`dispatcher.py`), composed in `run.py`. Real |
+| [`api/`](api/) | FastAPI service the UI calls (`GET /policies`, `POST /answers`); translates between the UI and `pipeline` |
+| [`safety/`](safety/), [`quick_reply/`](quick_reply/), [`agentic/`](agentic/), [`verification/`](verification/) | One system each (stubs) |
+| [`ui/`](ui/) | `navisio-policy-desk`: the React broker UI with its Node proxy. `app.py` (Gradio) is a stub |
+| [`mlops/`](mlops/) | Training/registry scripts (stubs) |
 
 ## 1. Data (`data-generation/`)
 

@@ -16,7 +16,7 @@ Find your system in [`docs/pipeline.md`](docs/pipeline.md) and work inside its f
 From the repository root:
 
 ```bash
-pip install pytest
+pip install pytest numpy pymupdf fastapi httpx
 ```
 
 ```bash
@@ -26,5 +26,7 @@ pytest -q
 ```bash
 python -m pipeline.run "your question"
 ```
+
+The tests use a stub router and a toy embedder, so they need no model. The slow tests (`pytest -m slow`) load the real router and embedder. To run the backend and the UI, see [`docs/running-locally.md`](docs/running-locally.md).
 
 `orchestrator/baselines/` and `orchestrator/fine-tuning/` keep their own environments and tests.

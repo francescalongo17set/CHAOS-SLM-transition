@@ -88,3 +88,18 @@ Each step folder depends only on `contracts/rag.py` and `config.py`, never on a 
 - **Rewritten question.** The SLM rewrites the user question into a standalone one, and the answer writer and the RAG should receive that, not the original. `OrchestratorOut` has no field for it yet: add `rewritten_question: Optional[str]`, and have `pipeline/run.py` pass `rewritten_question or question` to the branch systems (verification keeps the original). `rag/` needs no change, since `retrieve` and `gather` accept any query. Open point for the safety owner: whether the rewritten text needs its own check.
 - **Real stage 2:** the writer SLM's `decide` (prompt, model) replaces the stub in `lightweight/src/run.py`.
 - **`selected_policy`** narrowing of round 2, once there is a score threshold worth tuning.
+
+## Check on the real knowledge base (3 Dec 2026)
+
+Built with `python -m rag.build_kb` (bge-m3, 164 Zurich Salute and 319 Generali chunks, about 2.5 minutes on a laptop). Retrieval was run on the 792 answerable train and validation QA questions whose gold chunks belong to the two seeded policies, searching both policies, k = 5:
+
+| Question type | Gold chunk in top 5 |
+|---|---|
+| single_value | 390 / 397 (98.2%) |
+| conditional | 243 / 245 (99.2%) |
+| multi_fact | 149 / 150 (99.3%) |
+| all | 782 / 792 (98.7%) |
+
+- **Read with care:** the data build kept only questions whose gold chunk passed this same bge top-5 check, so the figure measures consistency with the build, not quality on real broker questions.
+- 11 of the 792 had their top-1 hit in the wrong policy. The misses seen were typos in the product name ("Slaute", "Zurch") or generic wording. This supports the `selected_policy` narrowing follow-up above.
+- The UI resolves a cited source only inside the active policy, so a hit from another policy shows "Source unavailable". Narrowing round 2 to the selected policy would also fix that.
