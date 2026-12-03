@@ -143,21 +143,31 @@ def fold_done(fold, out):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["prepare", "train", "score", "run"])
-    ap.add_argument("--fold", required=True, help="0..k-1 or 'all'")
+    ap.add_argument("--fold", required=True, help="0..k-1, a comma list such as 2,3,4, or 'all'")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     folds, meta = load_folds()
-    todo = list(folds) if a.fold == "all" else [int(a.fold)]
+    todo = list(folds) if a.fold == "all" else [int(x) for x in a.fold.split(",")]
+    failed = {}
     for f in todo:
         if a.cmd == "run" and fold_done(f, a.out):
             print(f"fold {f}: finished, skipping")
             continue
-        if a.cmd in ("prepare", "run"):
-            prepare(f, a.out)
-        if a.cmd in ("train", "run"):
-            train(f, a.out)
-        if a.cmd in ("score", "run"):
-            score(f, a.out)
+        try:                      # one blocked fold (collapse guard, sanity floor, missing rows) must not waste the others
+            if a.cmd in ("prepare", "run"):
+                prepare(f, a.out)
+            if a.cmd in ("train", "run"):
+                train(f, a.out)
+            if a.cmd in ("score", "run"):
+                score(f, a.out)
+        except (SystemExit, Exception) as e:    # noqa: BLE001  recorded and reported below, never swallowed
+            failed[f] = f"{type(e).__name__}: {e}"
+            (Path(a.out) / f"fold-{f}").mkdir(parents=True, exist_ok=True)
+            (Path(a.out) / f"fold-{f}" / "BLOCKED.txt").write_text(failed[f] + "\n")
+            print(f"fold {f}: BLOCKED, continuing with the next fold: {failed[f]}", flush=True)
+    if failed:
+        print("FAILED FOLDS:", json.dumps(failed, indent=1))
+        sys.exit(1)
 
 
 if __name__ == "__main__":

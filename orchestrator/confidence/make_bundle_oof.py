@@ -5,7 +5,7 @@
 Repo layout, so every path the scripts use resolves unchanged:
   orchestrator/baselines/{common,laya,audit,requirements-common.txt,pytest.ini}   (imported, never edited)
   orchestrator/fine-tuning/{common,laya}                                          (train_laya.py, run_ft_laya.py, build_data.py, split.py)
-  orchestrator/confidence/{oof_laya.py,oof_folds.json,test_oof_laya.py}
+  orchestrator/confidence/{oof_laya.py,oof_folds.json,test_oof_laya.py,oof_diagnose.py}
   data-generation/data/final_v2/{train,validation,test}/{router.jsonl,manifest.json}
 Upload as a PRIVATE Kaggle Dataset. The test split rides along only because baselines' loader needs its manifest; the OOF code
 never reads test rows. No weights, no secrets.
@@ -31,7 +31,7 @@ def main():
     for d in ("common", "laya"):
         shutil.copytree(ft / d, of / d, ignore=IGNORE)
     oc.mkdir(parents=True)
-    for f in ("oof_laya.py", "oof_folds.json", "test_oof_laya.py"):
+    for f in ("oof_laya.py", "oof_folds.json", "test_oof_laya.py", "oof_diagnose.py"):
         shutil.copy2(HERE / f, oc / f)
     for split in ("train", "validation", "test"):
         dst = OUT / "data-generation" / "data" / "final_v2" / split
