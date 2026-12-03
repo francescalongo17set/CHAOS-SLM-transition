@@ -17,6 +17,7 @@ from contracts.orchestrator import OrchestratorIn
 from contracts.quick_reply import QuickReplyIn
 from contracts.safety import SafetyIn
 from contracts.verification import VerificationIn
+from pipeline.attachments import ingest_attachments
 from pipeline.context import build_context
 
 REFUSAL = "I can't help with this request."
@@ -28,6 +29,12 @@ BRANCHES = {
 
 
 def run(question: str, context: ContextWindow = ContextWindow()) -> Answer:
+    notes = ingest_attachments(context)  # attachments enter the knowledge base before the question is processed
+    answer = _answer(question, context)
+    return Answer(answer.text + "\n\n" + "\n".join(notes), answer.sources) if notes else answer
+
+
+def _answer(question: str, context: ContextWindow) -> Answer:
     checked = safety.run.run(SafetyIn(question, context))
     if not checked.safety_pass:
         return Answer(checked.user_message or REFUSAL)  # fixed text, nothing to verify

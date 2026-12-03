@@ -94,6 +94,10 @@ For example, "How much notice is needed for direct payment?" is a single lookup,
 
 Nobody owns this one. It is a fixed message in `pipeline/run.py`.
 
+## Shared libraries
+
+`rag/` (parsing, chunking, embedding, vector store, retrieval) is shared by `lightweight` and `agentic`. It is the one folder systems may import, and it imports no system. Types are in `contracts/rag.py`. Plan: [`rag-implementation-plan.md`](rag-implementation-plan.md).
+
 ## Connecting the parts
 
 Only `pipeline/` connects the parts, in the order above. You normally do not need to touch it.
