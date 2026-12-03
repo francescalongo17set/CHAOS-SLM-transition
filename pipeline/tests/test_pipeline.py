@@ -24,10 +24,15 @@ EXAMPLES = {  # example file / contracts module -> class prefix
 
 
 @pytest.mark.parametrize("route", ROUTES)
-def test_every_route(monkeypatch, route):
+def test_every_route(monkeypatch, knowledge_base, route):
     monkeypatch.setattr(p.orch.run, "run", lambda x: OrchestratorOut(route, "test", 1.0))
-    expected = p.REFUSAL if route == "refuse" else f"[{route} stub] not implemented yet"
-    assert p.run("q").text == expected
+    text = p.run("q").text
+    if route == "refuse":
+        assert text == p.REFUSAL
+    elif route == "lightweight":
+        assert text.startswith("[lightweight stub]")  # real retrieval, stub writer
+    else:
+        assert text == f"[{route} stub] not implemented yet"
 
 
 def test_blocked_never_reaches_orchestrator(monkeypatch):
