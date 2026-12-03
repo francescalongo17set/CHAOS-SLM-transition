@@ -10,8 +10,16 @@ from safety.config import GuardsConfig
 # Allowed control characters preserved in sanitized text.
 ALLOWED_CONTROL_CHARS = frozenset({"\n", "\t", "\r"})
 
-# Weak anomalies: logged; mark turn suspicious only above weak_anomaly_threshold.
+# Weak anomalies: stripped and logged; mark turn suspicious only above weak_anomaly_threshold.
+# Includes invisible Default_Ignorable Mn marks (CGJ U+034F and Mongolian FVS U+180B-U+180F)
+# so e.g. '<|im_\u034fstart|>' cannot evade syntactic guards.
 WEAK_ANOMALY_CODEPOINTS = frozenset({
+    0x034F,  # COMBINING GRAPHEME JOINER (CGJ, category Mn)
+    0x180B,  # MONGOLIAN FREE VARIATION SELECTOR ONE
+    0x180C,  # MONGOLIAN FREE VARIATION SELECTOR TWO
+    0x180D,  # MONGOLIAN FREE VARIATION SELECTOR THREE
+    0x180E,  # MONGOLIAN VOWEL SEPARATOR
+    0x180F,  # MONGOLIAN FREE VARIATION SELECTOR FOUR
     0xFE0F,  # Variation Selector-16 (emoji presentation)
     0x200D,  # ZERO WIDTH JOINER (ZWJ)
     0x200C,  # ZERO WIDTH NON-JOINER (ZWNJ)
@@ -68,7 +76,7 @@ _CONFUSABLES_MAP: dict[str, str] = {
 
 
 def _is_strong_anomaly(cp: int) -> bool:
-    return (0xE0000 <= cp <= 0xE007F) or (0xE0100 <= cp <= 0xE01EF)
+    return (0xE0000 <= cp <= 0xE007F) or (0xE0100 <= cp <= 0xE01EF) or (0xD800 <= cp <= 0xDFFF)
 
 
 def _is_medium_anomaly(cp: int) -> bool:

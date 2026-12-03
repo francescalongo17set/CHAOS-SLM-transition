@@ -34,9 +34,13 @@ def test_stdlib_yaml_parses_default_config_and_matches_pyyaml_if_installed():
     assert cfg.kb_allowlist.libraries == ("LIBRARY_1",)
     assert "broker_question" in cfg.guards.delimiter_tags
     assert "<|im_start|>" in cfg.guards.qwen_special_tokens
-    assert cfg.session.persistence_enabled is False
+    assert cfg.session.persistence_enabled is True
+    assert cfg.session.require_broker_id is False
+    assert cfg.session.require_session_id is False
+    assert cfg.session.max_sessions == 10000
     assert not hasattr(cfg.session, "max_assistant_turn_chars")
     assert cfg.scorer.provider == "stub"
+    assert cfg.scorer.allow_stub is True
     assert cfg.scorer.model_path == "Horizon-Labs/prompt-injection-guard-small"
     assert cfg.scorer.revision is None
     assert cfg.scorer.trust_remote_code is False
@@ -215,3 +219,42 @@ def test_regression_scorer_config_post_init_validates_invariants():
         replace(cfg.scorer, dtype="int8")
     with pytest.raises(ConfigError, match="Thresholds"):
         replace(cfg.scorer, tau_low=0.9, tau=0.8)
+    with pytest.raises(ConfigError, match="allow_stub"):
+        replace(cfg.scorer, provider="stub", allow_stub=False)
+    with pytest.raises(ConfigError, match="max_sessions"):
+        replace(cfg.session, max_sessions=0)
+    with pytest.raises(ConfigError, match="max_raw_bytes"):
+        replace(cfg.limits, max_raw_bytes=0)
+    with pytest.raises(ConfigError, match="qwen_special_tokens"):
+        replace(cfg.guards, qwen_special_tokens=())
+    with pytest.raises(ConfigError, match="delimiter_tags"):
+        replace(cfg.guards, delimiter_tags=())
+    with pytest.raises(ConfigError, match="timeout_ms"):
+        replace(cfg.runtime, timeout_ms=0)
+    with pytest.raises(ConfigError, match="static_response_route"):
+        replace(cfg.routes, static_response_route="  ")
+
+
+def test_safety_config_path_env_override_and_blank_fallback(tmp_path, monkeypatch):
+    from safety.config import DEFAULT_CONFIG_PATH
+
+    custom_text = DEFAULT_CONFIG_PATH.read_text(encoding="utf-8").replace(
+        "max_raw_bytes: 16384",
+        "max_raw_bytes: 8192",
+    )
+    custom_file = tmp_path / "custom_safety.yaml"
+    custom_file.write_text(custom_text, encoding="utf-8")
+
+    monkeypatch.setenv("SAFETY_CONFIG_PATH", str(custom_file))
+    cfg = load_config(use_stdlib_only=True)
+    assert cfg.limits.max_raw_bytes == 8192
+
+    # Blank / whitespace env var falls back cleanly to DEFAULT_CONFIG_PATH
+    monkeypatch.setenv("SAFETY_CONFIG_PATH", "   ")
+    cfg_default = load_config(use_stdlib_only=True)
+    assert cfg_default.limits.max_raw_bytes == 16384
+
+    # Non-existent env path fails fast with ConfigError
+    monkeypatch.setenv("SAFETY_CONFIG_PATH", str(tmp_path / "missing.yaml"))
+    with pytest.raises(ConfigError, match="not found"):
+        load_config(use_stdlib_only=True)

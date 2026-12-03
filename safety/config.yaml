@@ -42,7 +42,7 @@ guards:
     - "</tool_response>"
     - "<think>"
     - "</think>"
-  b64_min_len: 24
+  b64_min_len: 24                  # Known trade-off: <24 chars (e.g. 16-char b64) not decoded to avoid Italian word FPs; inert as raw text to Qwen tokenizer
   hex_min_len: 32
   max_decode_candidates: 5
   max_decode_depth: 2
@@ -51,16 +51,20 @@ guards:
 
 session:
   ttl_seconds: 3600
-  persistence_enabled: false
+  persistence_enabled: true
   persistence_count: 2
   persistence_window: 5
   security_rate_limit_count: 5
   security_rate_limit_window_s: 600
   payload_rate_limit_count: 20
   payload_rate_limit_window_s: 600
+  require_broker_id: false         # Set true in backend/prod (or SAFETY_REQUIRE_BROKER_ID=1); false keeps CI pipeline.run("q") green
+  require_session_id: false        # Set true in backend/prod (or SAFETY_REQUIRE_SESSION_ID=1) when backend supplies chat session_id
+  max_sessions: 10000
 
 scorer:
-  provider: "stub"                 # Keep "stub" default for CI; prod GPU: "horizon_small" (or "prompt_guard_2")
+  provider: "stub"                 # CI default (no torch in GitHub Actions); prod GPU: "horizon_small" (or "prompt_guard_2")
+  allow_stub: true                 # Set false in prod (or SAFETY_DISALLOW_STUB=1 / SAFETY_ENV=production) to refuse stub startup
   model_path: "Horizon-Labs/prompt-injection-guard-small"
   revision: null
   trust_remote_code: false

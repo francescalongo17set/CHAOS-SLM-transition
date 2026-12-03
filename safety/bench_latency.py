@@ -7,7 +7,13 @@ from dataclasses import replace
 from time import perf_counter
 from typing import Optional, Sequence
 
-from safety.config import VALID_COMPOSITE_MODES, VALID_SCORER_DEVICES, VALID_SCORER_DTYPES, load_config
+from safety.config import (
+    VALID_COMPOSITE_MODES,
+    VALID_SCORER_DEVICES,
+    VALID_SCORER_DTYPES,
+    ConfigError,
+    load_config,
+)
 from safety.guards import run_syntactic_guards
 from safety.scorer import HFSequenceScorer, Scorer, ScorerTooManyWindowsError, StubScorer
 from safety.unicode_views import build_views
@@ -53,7 +59,7 @@ def _build_scorer(cfg) -> Scorer:
         return StubScorer(cfg.scorer)
     if cfg.scorer.provider in ("horizon_small", "prompt_guard_2"):
         return HFSequenceScorer(cfg.scorer)
-    raise ValueError(f"Unsupported benchmark provider: {cfg.scorer.provider!r}")
+    raise ConfigError(f"Unsupported benchmark provider: {cfg.scorer.provider!r}")
 
 
 def _cuda_sync(device: str) -> None:
@@ -105,6 +111,7 @@ def run_benchmark(args: argparse.Namespace) -> int:
     scorer_cfg = replace(
         base_cfg.scorer,
         provider=args.provider,
+        allow_stub=True if args.provider == "stub" else base_cfg.scorer.allow_stub,
         model_path=args.model_path if args.model_path is not None else base_cfg.scorer.model_path,
         device=args.device,
         dtype=args.dtype,

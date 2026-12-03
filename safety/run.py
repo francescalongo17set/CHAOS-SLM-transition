@@ -20,15 +20,43 @@ _ENGINE_LOCK = threading.Lock()
 _DEFAULT_ENGINE: Optional[SafetyCheck] = None
 
 
+def _shutdown_default_engine_at_exit() -> None:
+    """Single module-level atexit hook (avoids holding strong refs to replaced engines)."""
+    global _DEFAULT_ENGINE
+    with _ENGINE_LOCK:
+        eng = _DEFAULT_ENGINE
+        _DEFAULT_ENGINE = None
+    if eng is not None:
+        eng.shutdown(wait=False)
+
+
+atexit.register(_shutdown_default_engine_at_exit)
+
+
 def _get_default_engine() -> SafetyCheck:
     global _DEFAULT_ENGINE
     if _DEFAULT_ENGINE is None:
         with _ENGINE_LOCK:
             if _DEFAULT_ENGINE is None:
-                engine = SafetyCheck()
-                atexit.register(engine.shutdown, wait=False)
-                _DEFAULT_ENGINE = engine
+                _DEFAULT_ENGINE = SafetyCheck()
     return _DEFAULT_ENGINE
+
+
+def get_default_engine() -> SafetyCheck:
+    """Return (and lazily initialize if needed) the process-wide SafetyCheck engine."""
+    return _get_default_engine()
+
+
+def configure_default_engine(engine: Optional[SafetyCheck]) -> None:
+    """Inject or reset the process-wide SafetyCheck singleton used by safety.run.run()."""
+    global _DEFAULT_ENGINE
+    if engine is not None and not isinstance(engine, SafetyCheck):
+        raise TypeError("engine must be a SafetyCheck instance or None")
+    with _ENGINE_LOCK:
+        prev = _DEFAULT_ENGINE
+        _DEFAULT_ENGINE = engine
+    if prev is not None and prev is not engine:
+        prev.shutdown(wait=False)
 
 
 def _log_standalone_ops_error(exc: Exception, request_hash: str) -> None:
@@ -40,7 +68,13 @@ def _log_standalone_ops_error(exc: Exception, request_hash: str) -> None:
     logging.getLogger("safety.ops").error(json.dumps(payload, sort_keys=True))
 
 
-def run_with_engine(x: SafetyIn, engine: SafetyCheck) -> SafetyOut:
+def run_with_engine(
+    x: SafetyIn,
+    engine: SafetyCheck,
+    *,
+    broker_id: Optional[str] = None,
+    session_id: Optional[str] = None,
+) -> SafetyOut:
     """Fail-closed adapter bridging SafetyIn -> SafetyOut via SafetyCheck.run()."""
     req_hash = (
         hash_request_text(x.question)
@@ -58,13 +92,13 @@ def run_with_engine(x: SafetyIn, engine: SafetyCheck) -> SafetyOut:
         )
 
     try:
-        broker_id = getattr(x, "broker_id", None)
-        session_id = getattr(x, "session_id", None)
+        resolved_broker = broker_id if broker_id is not None else getattr(x, "broker_id", None)
+        resolved_session = session_id if session_id is not None else getattr(x, "session_id", None)
         desc = engine.run(
             x.question,
             x.context,
-            broker_id=broker_id,
-            session_id=session_id,
+            broker_id=resolved_broker,
+            session_id=resolved_session,
         )
     except Exception as exc:
         engine._log_ops_error(exc, req_hash)
@@ -87,8 +121,8 @@ def run_with_engine(x: SafetyIn, engine: SafetyCheck) -> SafetyOut:
 
     sanitized_context = ContextWindow(
         history=list(desc.sanitized_history),
-        selected_policy=x.context.selected_policy,
-        library=x.context.library,
+        selected_policy="" if x.context.selected_policy is None else x.context.selected_policy,
+        library="" if x.context.library is None else x.context.library,
     )
     return SafetyOut(
         safety_pass=True,
@@ -99,7 +133,12 @@ def run_with_engine(x: SafetyIn, engine: SafetyCheck) -> SafetyOut:
     )
 
 
-def run(x: SafetyIn) -> SafetyOut:
+def run(
+    x: SafetyIn,
+    *,
+    broker_id: Optional[str] = None,
+    session_id: Optional[str] = None,
+) -> SafetyOut:
     """Pipeline entry point: screens SafetyIn fail-closed and returns sanitized SafetyOut."""
     req_hash = (
         hash_request_text(x.question)
@@ -117,4 +156,4 @@ def run(x: SafetyIn) -> SafetyOut:
             context=None,
             user_message=MSG_INTERNAL_ERROR,
         )
-    return run_with_engine(x, engine)
+    return run_with_engine(x, engine, broker_id=broker_id, session_id=session_id)

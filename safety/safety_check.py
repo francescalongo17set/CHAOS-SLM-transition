@@ -5,8 +5,10 @@ import hashlib
 import json
 import logging
 import math
+import os
 from time import perf_counter
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
+import unicodedata
 
 from contracts.common import ContextWindow, Turn
 from safety.config import ConfigError, KBAllowlist, SafetyConfig, load_config
@@ -14,6 +16,7 @@ from safety.contract import SafetyDescriptor, StatusCode, SubCode, ThreatType
 from safety.guards import (
     ApproxTokenCounter,
     TokenCounter,
+    _compile_delimiter_pattern,
     contains_fake_json_output,
     contains_special_tokens,
     has_mixed_script_homoglyphs,
@@ -21,6 +24,7 @@ from safety.guards import (
     over_history_limits,
     over_raw_bytes,
     run_syntactic_guards,
+    sanitize_assistant_output as _sanitize_assistant_output,
     valid_history_roles,
 )
 from safety.runtime import (
@@ -43,7 +47,33 @@ from safety.session import (
     SessionStatus,
     SessionStore,
 )
-from safety.unicode_views import build_views
+from safety.unicode_views import build_views, to_nfkc
+
+MAX_IDENTIFIER_CHARS = 256
+_TRUTHY_ENV = frozenset({"1", "true", "yes", "on"})
+_PROD_ENV = frozenset({"prod", "production"})
+
+
+def _is_truthy_env(name: str) -> bool:
+    val = os.environ.get(name)
+    return bool(val and val.strip().lower() in _TRUTHY_ENV)
+
+
+def _is_production_env() -> bool:
+    for name in ("SAFETY_ENV", "APP_ENV"):
+        val = os.environ.get(name)
+        if val and val.strip().lower() in _PROD_ENV:
+            return True
+    return False
+
+
+def _is_valid_identifier(val: Any) -> bool:
+    """Validate broker_id / session_id: non-empty, <=256 chars, no control chars or surrogates."""
+    if not isinstance(val, str):
+        return False
+    if not val.strip() or len(val) > MAX_IDENTIFIER_CHARS:
+        return False
+    return not any(unicodedata.category(ch) in ("Cc", "Cs") for ch in val)
 
 # Neutral client-facing messages (never expose scores, sub_codes, threat types, or internals).
 MSG_SECURITY_BLOCK = "Non posso elaborare questa richiesta. Riformula la domanda sulla polizza."
@@ -80,6 +110,8 @@ class SafetyCheck:
         audit_logger: Optional[logging.Logger] = None,
         ops_logger: Optional[logging.Logger] = None,
     ) -> None:
+        self._audit_logger = audit_logger or logging.getLogger("safety.audit")
+        self._ops_logger = ops_logger or logging.getLogger("safety.ops")
         self.cfg = load_config() if cfg is None else cfg
         self.kb_allowlist = (
             KBAllowlist(self.cfg.kb_allowlist.policies, self.cfg.kb_allowlist.libraries)
@@ -95,6 +127,28 @@ class SafetyCheck:
         if scorer is None:
             provider = self.cfg.scorer.provider
             if provider == "stub":
+                if (
+                    not self.cfg.scorer.allow_stub
+                    or _is_truthy_env("SAFETY_DISALLOW_STUB")
+                    or _is_production_env()
+                ):
+                    raise ConfigError(
+                        "scorer.provider='stub' is disallowed (allow_stub=false or production environment); "
+                        "configure 'horizon_small' or 'prompt_guard_2'"
+                    )
+                self._ops_logger.error(
+                    json.dumps(
+                        {
+                            "event": "STUB_SCORER_ACTIVE",
+                            "provider": "stub",
+                            "detail": (
+                                "Stage 3 semantic prompt-injection scoring is disabled (stub returns 0.0). "
+                                "Configure horizon_small or prompt_guard_2 for production."
+                            ),
+                        },
+                        sort_keys=True,
+                    )
+                )
                 self.scorer: Scorer = StubScorer(self.cfg.scorer)
             elif provider in ("horizon_small", "prompt_guard_2"):
                 self.scorer = HFSequenceScorer(self.cfg.scorer)
@@ -108,16 +162,29 @@ class SafetyCheck:
             BoundedInferenceExecutor(self.cfg.runtime) if executor is None else executor
         )
         self.qwen_special_tokens = self.cfg.guards.qwen_special_tokens
-        self._audit_logger = audit_logger or logging.getLogger("safety.audit")
-        self._ops_logger = ops_logger or logging.getLogger("safety.ops")
+        self._require_broker_id = (
+            self.cfg.session.require_broker_id
+            or _is_truthy_env("SAFETY_REQUIRE_BROKER_ID")
+            or _is_production_env()
+        )
+        self._require_session_id = (
+            self.cfg.session.require_session_id or _is_truthy_env("SAFETY_REQUIRE_SESSION_ID")
+        )
+        self._stateless_warned = False
 
     def shutdown(self, *, wait: bool = False) -> None:
         if self._owns_executor:
             self.executor.shutdown(wait=wait)
 
+    def sanitize_assistant_output(self, text: str) -> str:
+        """Sanitize an assistant answer before persisting it in external conversation history."""
+        if not isinstance(text, str):
+            raise TypeError("Assistant output text must be a str")
+        return _sanitize_assistant_output(text, self.qwen_special_tokens, self.cfg.guards)
+
     def _log_audit(self, event: dict[str, Any]) -> None:
         payload = {"event": "SECURITY_AUDIT", **event}
-        self._audit_logger.info(json.dumps(payload, sort_keys=True))
+        self._audit_logger.info(json.dumps(payload, sort_keys=True, allow_nan=False))
 
     def _log_ops_error(self, exc: Exception, request_hash: str) -> None:
         payload = {
@@ -125,7 +192,7 @@ class SafetyCheck:
             "request_hash": request_hash,
             "error_type": type(exc).__name__,
         }
-        self._ops_logger.error(json.dumps(payload, sort_keys=True))
+        self._ops_logger.error(json.dumps(payload, sort_keys=True, allow_nan=False))
 
     def _static_reject(
         self,
@@ -204,17 +271,23 @@ class SafetyCheck:
 
     def _screen_history(
         self,
-        history: list[Turn],
+        history: Sequence[Turn],
         *,
         broker_id: Optional[str],
         session_id: Optional[str],
         t0: float,
         req_hash: str,
     ) -> tuple[Optional[tuple[Turn, ...]], Optional[list[str]], Optional[SafetyDescriptor]]:
-        """Validate, hard-block, and sanitize untrusted context.history into new Turn copies."""
+        """Validate, hard-block, and sanitize backend-persisted context.history into new Turn copies.
+
+        Note: In Opzione B, conversational history is loaded from the backend store (not trusted
+        directly from client payloads), so Stage 3 composite windows target user turns while Stage 1
+        still enforces defense-in-depth across all turns.
+        """
         sanitized_turns: list[Turn] = []
         history_user_nfkc: list[str] = []
         guards_cfg = self.cfg.guards
+        delimiter_pattern = _compile_delimiter_pattern(guards_cfg.delimiter_tags)
 
         for turn in history:
             t_views, t_anomalies = build_views(turn.content, guards_cfg)
@@ -265,8 +338,28 @@ class SafetyCheck:
                         ),
                     )
 
-            clean_nfc, _ = neutralize_delimiter_tags(t_views.sanitized, guards_cfg.delimiter_tags)
-            clean_nfkc, _ = neutralize_delimiter_tags(t_views.normalized, guards_cfg.delimiter_tags)
+            clean_nfc, removed_h_nfc = neutralize_delimiter_tags(
+                t_views.sanitized, guards_cfg.delimiter_tags
+            )
+            clean_nfkc, removed_h_nfkc = neutralize_delimiter_tags(
+                t_views.normalized, guards_cfg.delimiter_tags
+            )
+            if (
+                removed_h_nfkc > removed_h_nfc
+                or delimiter_pattern.search(to_nfkc(clean_nfc)) is not None
+            ):
+                return (
+                    None,
+                    None,
+                    self._security_block(
+                        broker_id,
+                        ThreatType.OBFUSCATION,
+                        SubCode.TAG_OBFUSCATION,
+                        t0,
+                        request_hash=req_hash,
+                        session_id=session_id,
+                    ),
+                )
 
             if turn.role == "user":
                 if has_mixed_script_homoglyphs(clean_nfc) or has_mixed_script_homoglyphs(
@@ -333,7 +426,7 @@ class SafetyCheck:
         if (
             not isinstance(question, str)
             or not isinstance(context, ContextWindow)
-            or not isinstance(context.history, list)
+            or not isinstance(context.history, (list, tuple))
             or any(
                 not isinstance(turn, Turn)
                 or not isinstance(turn.role, str)
@@ -349,7 +442,7 @@ class SafetyCheck:
                 request_hash=req_hash,
             )
 
-        if broker_id is not None and (not isinstance(broker_id, str) or not broker_id.strip()):
+        if broker_id is not None and not _is_valid_identifier(broker_id):
             return self._static_reject(
                 StatusCode.INTERNAL_ERROR,
                 SubCode.UNEXPECTED_ERROR,
@@ -358,15 +451,39 @@ class SafetyCheck:
                 request_hash=req_hash,
             )
 
-        if session_id is not None and (
-            broker_id is None or not isinstance(session_id, str) or not session_id.strip()
-        ):
+        if session_id is not None and (broker_id is None or not _is_valid_identifier(session_id)):
             return self._static_reject(
                 StatusCode.INTERNAL_ERROR,
                 SubCode.UNEXPECTED_ERROR,
                 MSG_INTERNAL_ERROR,
                 t0,
                 request_hash=req_hash,
+            )
+
+        if (self._require_broker_id and broker_id is None) or (
+            self._require_session_id and session_id is None
+        ):
+            return self._static_reject(
+                StatusCode.INTERNAL_ERROR,
+                SubCode.MISSING_BROKER_OR_SESSION,
+                MSG_INTERNAL_ERROR,
+                t0,
+                request_hash=req_hash,
+            )
+
+        if broker_id is None and not self._stateless_warned:
+            self._stateless_warned = True
+            self._ops_logger.warning(
+                json.dumps(
+                    {
+                        "event": "STATELESS_MODE_ACTIVE",
+                        "detail": (
+                            "broker_id is None: per-broker rate limiting and multi-turn session "
+                            "persistence are bypassed for stateless requests."
+                        ),
+                    },
+                    sort_keys=True,
+                )
             )
 
         # 1. Security rate limit per broker_id (only when stateful broker_id is provided)
@@ -597,7 +714,10 @@ class SafetyCheck:
                         )
                         if prior_suspicious + int(suspicious) >= self.cfg.session.persistence_count:
                             if not session.is_new and session.session_id is not None:
-                                self.session_store.reset_suspicious(session.session_id)
+                                try:
+                                    self.session_store.reset_suspicious(session.session_id, broker_id)
+                                except TypeError:
+                                    self.session_store.reset_suspicious(session.session_id)
                             return self._security_block(
                                 broker_id,
                                 ThreatType.PROMPT_INJECTION,

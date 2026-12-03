@@ -53,7 +53,7 @@ def _make_engine(
     return engine, store, clk
 
 
-def test_session_creation_expiration_and_owner_mismatch():
+def test_session_creation_expiration_and_broker_namespace_isolation():
     engine, store, clk = _make_engine(ttl_seconds=30, security_rl_count=2)
     try:
         # Turn 1 with session_id=None creates lightweight security state and returns session_id
@@ -63,19 +63,15 @@ def test_session_creation_expiration_and_owner_mismatch():
         assert d1.session_id is not None
         assert d1.to_client_payload()["session_id"] == d1.session_id
 
-        # Another broker using broker-A's session_id -> SECURITY_BLOCK (SESSION_OWNER_MISMATCH) + RL
-        d_hijack = engine.run("Ciao", _ctx(), broker_id="broker-B", session_id=d1.session_id)
-        assert d_hijack.safety_pass is False
-        assert d_hijack.status_code is StatusCode.SECURITY_BLOCK
-        assert d_hijack.threat_type is ThreatType.CONTEXT_TAMPERING
-        assert d_hijack.sub_code is SubCode.SESSION_OWNER_MISMATCH
-        assert d_hijack.session_id is None
+        # Composite (broker_id, session_id) isolates broker-B from broker-A's session_id:
+        # broker-A registering an ID NEVER causes SESSION_OWNER_MISMATCH or RATE_LIMITED DoS on broker-B!
+        for _ in range(5):
+            d_b = engine.run("Ciao", _ctx(), broker_id="broker-B", session_id=d1.session_id)
+            assert d_b.safety_pass is True
+            assert d_b.status_code is StatusCode.OK
         assert store.is_security_rate_limited("broker-B") is False
-
-        # Second hijack triggers security rate limit for broker-B (limit=2)
-        d_hijack2 = engine.run("Ciao", _ctx(), broker_id="broker-B", session_id=d1.session_id)
-        assert d_hijack2.status_code is StatusCode.SECURITY_BLOCK
-        assert store.is_security_rate_limited("broker-B") is True
+        assert store.has_session("broker-A", d1.session_id) is True
+        assert store.has_session("broker-B", d1.session_id) is True
 
         # Expired session -> Opzione B resets lightweight security state cleanly (OK, no RL hit)
         clk.advance(31.0)
@@ -99,7 +95,7 @@ def test_session_store_holds_no_conversational_history():
         snap = store.get_or_create(d1.session_id, "broker-A").session
         assert snap is not None
         assert not hasattr(snap, "history")
-        assert not hasattr(store._sessions[d1.session_id], "history")
+        assert not hasattr(store._sessions[("broker-A", d1.session_id)], "history")
         assert not hasattr(store, "append_assistant_turn")
         assert not hasattr(engine, "append_assistant_turn")
         assert snap.suspicious_flags == (False,)
@@ -397,30 +393,55 @@ def test_opzione_b_ttl_expiry_resets_suspicious_flags_and_prunes_expired_session
         engine.shutdown()
 
 
-def test_opzione_b_owner_mismatch_on_backend_session_id_and_concurrent_race():
-    engine, store, _ = _make_engine(security_rl_count=2)
+def test_opzione_b_composite_key_prevents_session_squatting_dos_and_lru_bounds():
+    engine, store, _ = _make_engine(
+        persistence_enabled=True,
+        security_rl_count=2,
+        score_fn=lambda text: 0.60 if "sospetto" in text.lower() else 0.05,
+    )
     try:
-        # B1 activates backend-generated session_id="chat-shared"
-        d1 = engine.run("Domanda", _ctx(), broker_id="B1", session_id="chat-shared")
-        assert d1.safety_pass is True
+        # Attacker B1 pre-registers "chat-shared" with a suspicious turn
+        d_att = engine.run("primo sospetto", _ctx(), broker_id="B1", session_id="chat-shared")
+        assert d_att.safety_pass is True
 
-        # B2 tries to use B1's active "chat-shared" -> SECURITY_BLOCK + RL increment for B2
-        d_hijack1 = engine.run("Domanda", _ctx(), broker_id="B2", session_id="chat-shared")
-        assert d_hijack1.safety_pass is False
-        assert d_hijack1.status_code is StatusCode.SECURITY_BLOCK
-        assert d_hijack1.sub_code is SubCode.SESSION_OWNER_MISMATCH
+        # Victim B2 uses the same session_id="chat-shared":
+        # 1) Never blocked with SESSION_OWNER_MISMATCH and never pushed into RATE_LIMITED
+        for _ in range(6):
+            d_vic = engine.run("Domanda normale", _ctx(), broker_id="B2", session_id="chat-shared")
+            assert d_vic.safety_pass is True
         assert store.is_security_rate_limited("B2") is False
 
-        d_hijack2 = engine.run("Domanda", _ctx(), broker_id="B2", session_id="chat-shared")
-        assert d_hijack2.status_code is StatusCode.SECURITY_BLOCK
-        assert store.is_security_rate_limited("B2") is True
+        # 2) B1's suspicious flag did NOT bleed into B2's session (B2's first suspicious turn passes)
+        d_vic_s1 = engine.run("primo sospetto", _ctx(), broker_id="B2", session_id="chat-shared")
+        assert d_vic_s1.safety_pass is True
 
-        # Direct SessionStore concurrency guard: record_accepted_turn raises SessionOwnerMismatchError
-        with pytest.raises(SessionOwnerMismatchError):
-            store.record_accepted_turn("chat-shared", "B2", False)
+        # 3) Custom SessionStore returning OWNER_MISMATCH is still handled fail-closed by SafetyCheck
+        from safety.session import SessionLookupResult
 
-        # Lookup also explicitly reports OWNER_MISMATCH
-        assert store.get_or_create("chat-shared", "B2").status is SessionStatus.OWNER_MISMATCH
+        class _StrictTokenStore(InMemorySessionStore):
+            def get_or_create(self, session_id, broker_id):
+                if session_id == "forged-token":
+                    return SessionLookupResult(status=SessionStatus.OWNER_MISMATCH, session=None)
+                return super().get_or_create(session_id, broker_id)
+
+        base_cfg = load_config(use_stdlib_only=True)
+        strict_engine = SafetyCheck(base_cfg, session_store=_StrictTokenStore(base_cfg.session))
+        try:
+            d_forged = strict_engine.run("Ciao", _ctx(), broker_id="B2", session_id="forged-token")
+            assert d_forged.safety_pass is False
+            assert d_forged.status_code is StatusCode.SECURITY_BLOCK
+            assert d_forged.sub_code is SubCode.SESSION_OWNER_MISMATCH
+        finally:
+            strict_engine.shutdown()
+
+        # 4) Bounded max_sessions LRU eviction prevents unbounded memory growth
+        bounded_cfg = replace(base_cfg.session, max_sessions=3)
+        bounded_store = InMemorySessionStore(bounded_cfg)
+        for i in range(5):
+            bounded_store.record_accepted_turn(f"s-{i}", "B-lru", False)
+        assert bounded_store.active_session_count == 3
+        assert bounded_store.has_session("B-lru", "s-0") is False
+        assert bounded_store.has_session("B-lru", "s-4") is True
     finally:
         engine.shutdown()
 

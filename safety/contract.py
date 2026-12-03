@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+import math
 from typing import Any, Optional
 
 from contracts.common import Turn
@@ -35,12 +36,14 @@ class SubCode(str, Enum):
     INVALID_HISTORY_ROLE = "INVALID_HISTORY_ROLE"
     UNKNOWN_POLICY_OR_LIB = "UNKNOWN_POLICY_OR_LIB"
     UNICODE_SMUGGLING = "UNICODE_SMUGGLING"
+    TAG_OBFUSCATION = "TAG_OBFUSCATION"
     SPECIAL_TOKEN_INJECTION = "SPECIAL_TOKEN_INJECTION"
     FAKE_JSON_OUTPUT = "FAKE_JSON_OUTPUT"
     MIXED_SCRIPT_HOMOGLYPH = "MIXED_SCRIPT_HOMOGLYPH"
     DECODED_PAYLOAD_THREAT = "DECODED_PAYLOAD_THREAT"
     SEMANTIC_PROMPT_INJECTION = "SEMANTIC_PROMPT_INJECTION"
     MULTI_TURN_ACCUMULATION = "MULTI_TURN_ACCUMULATION"
+    MISSING_BROKER_OR_SESSION = "MISSING_BROKER_OR_SESSION"
     SCORER_UNAVAILABLE = "SCORER_UNAVAILABLE"
     UNEXPECTED_ERROR = "UNEXPECTED_ERROR"
 
@@ -87,10 +90,24 @@ def validate_descriptor(descriptor: SafetyDescriptor) -> None:
         raise ValueError("threat_type must be a ThreatType or None")
     if descriptor.sub_code is not None and not isinstance(descriptor.sub_code, SubCode):
         raise ValueError("sub_code must be a SubCode or None")
-    if descriptor.latency_ms < 0:
-        raise ValueError("latency_ms must be non-negative")
-    if descriptor.risk_score is not None and not (0.0 <= descriptor.risk_score <= 1.0):
-        raise ValueError("risk_score must be in [0.0, 1.0]")
+    if (
+        isinstance(descriptor.latency_ms, bool)
+        or not isinstance(descriptor.latency_ms, (int, float))
+        or not math.isfinite(descriptor.latency_ms)
+        or descriptor.latency_ms < 0
+    ):
+        raise ValueError("latency_ms must be a finite non-negative number")
+    if descriptor.risk_score is not None and (
+        isinstance(descriptor.risk_score, bool)
+        or not isinstance(descriptor.risk_score, (int, float))
+        or not math.isfinite(descriptor.risk_score)
+        or not (0.0 <= float(descriptor.risk_score) <= 1.0)
+    ):
+        raise ValueError("risk_score must be a finite float in [0.0, 1.0]")
+    if descriptor.session_id is not None and (
+        not isinstance(descriptor.session_id, str) or not descriptor.session_id.strip()
+    ):
+        raise ValueError("session_id must be None or a non-empty string")
 
     if descriptor.safety_pass:
         if descriptor.status_code is not StatusCode.OK:

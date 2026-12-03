@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
 from typing import Any, Mapping, Optional, Sequence
 
@@ -302,6 +303,11 @@ def _require_str_tuple(sec: Mapping[str, Any], key: str, *, non_empty: bool = Tr
     return tuple(items)
 
 
+def _check_positive_int(val: Any, name: str, *, min_value: int = 1) -> None:
+    if isinstance(val, bool) or not isinstance(val, int) or val < min_value:
+        raise ConfigError(f"{name} must be an int >= {min_value}")
+
+
 @dataclass(frozen=True)
 class LimitsConfig:
     max_raw_bytes: int
@@ -310,10 +316,22 @@ class LimitsConfig:
     max_history_bytes: int
     qwen_tokenizer_name: str
 
+    def __post_init__(self) -> None:
+        _check_positive_int(self.max_raw_bytes, "limits.max_raw_bytes", min_value=1)
+        _check_positive_int(self.max_question_tokens, "limits.max_question_tokens", min_value=1)
+        _check_positive_int(self.max_history_turns, "limits.max_history_turns", min_value=1)
+        _check_positive_int(self.max_history_bytes, "limits.max_history_bytes", min_value=1)
+        if not isinstance(self.qwen_tokenizer_name, str) or not self.qwen_tokenizer_name.strip():
+            raise ConfigError("limits.qwen_tokenizer_name must be a non-empty string")
+
 
 @dataclass(frozen=True)
 class RoutesConfig:
     static_response_route: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.static_response_route, str) or not self.static_response_route.strip():
+            raise ConfigError("routes.static_response_route must be a non-empty string")
 
 
 @dataclass(frozen=True)
@@ -322,10 +340,18 @@ class KBAllowlistConfig:
     libraries: tuple[str, ...]
 
     def __post_init__(self) -> None:
-        if not self.policies:
-            raise ConfigError("kb_allowlist.policies cannot be empty")
-        if not self.libraries:
-            raise ConfigError("kb_allowlist.libraries cannot be empty")
+        if (
+            not isinstance(self.policies, tuple)
+            or not self.policies
+            or any(not isinstance(p, str) or not p.strip() for p in self.policies)
+        ):
+            raise ConfigError("kb_allowlist.policies must be a non-empty tuple of non-empty strings")
+        if (
+            not isinstance(self.libraries, tuple)
+            or not self.libraries
+            or any(not isinstance(lib, str) or not lib.strip() for lib in self.libraries)
+        ):
+            raise ConfigError("kb_allowlist.libraries must be a non-empty tuple of non-empty strings")
 
 
 @dataclass(frozen=True)
@@ -339,6 +365,31 @@ class GuardsConfig:
     printable_ratio: float
     weak_anomaly_threshold: int
 
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.delimiter_tags, tuple)
+            or not self.delimiter_tags
+            or any(not isinstance(t, str) or not t.strip() for t in self.delimiter_tags)
+        ):
+            raise ConfigError("guards.delimiter_tags must be a non-empty tuple of non-empty strings")
+        if (
+            not isinstance(self.qwen_special_tokens, tuple)
+            or not self.qwen_special_tokens
+            or any(not isinstance(t, str) or not t.strip() for t in self.qwen_special_tokens)
+        ):
+            raise ConfigError("guards.qwen_special_tokens must be a non-empty tuple of non-empty strings")
+        _check_positive_int(self.b64_min_len, "guards.b64_min_len", min_value=4)
+        _check_positive_int(self.hex_min_len, "guards.hex_min_len", min_value=2)
+        _check_positive_int(self.max_decode_candidates, "guards.max_decode_candidates", min_value=1)
+        _check_positive_int(self.max_decode_depth, "guards.max_decode_depth", min_value=1)
+        if (
+            isinstance(self.printable_ratio, bool)
+            or not isinstance(self.printable_ratio, (int, float))
+            or not (0.0 < float(self.printable_ratio) <= 1.0)
+        ):
+            raise ConfigError("guards.printable_ratio must be in (0.0, 1.0]")
+        _check_positive_int(self.weak_anomaly_threshold, "guards.weak_anomaly_threshold", min_value=0)
+
 
 @dataclass(frozen=True)
 class SessionConfig:
@@ -350,6 +401,27 @@ class SessionConfig:
     security_rate_limit_window_s: int
     payload_rate_limit_count: int
     payload_rate_limit_window_s: int
+    require_broker_id: bool = False
+    require_session_id: bool = False
+    max_sessions: int = 10000
+
+    def __post_init__(self) -> None:
+        _check_positive_int(self.ttl_seconds, "session.ttl_seconds", min_value=1)
+        if not isinstance(self.persistence_enabled, bool):
+            raise ConfigError("session.persistence_enabled must be a bool")
+        _check_positive_int(self.persistence_count, "session.persistence_count", min_value=1)
+        _check_positive_int(self.persistence_window, "session.persistence_window", min_value=1)
+        if self.persistence_count > self.persistence_window:
+            raise ConfigError("session.persistence_count cannot exceed session.persistence_window")
+        _check_positive_int(self.security_rate_limit_count, "session.security_rate_limit_count", min_value=1)
+        _check_positive_int(self.security_rate_limit_window_s, "session.security_rate_limit_window_s", min_value=1)
+        _check_positive_int(self.payload_rate_limit_count, "session.payload_rate_limit_count", min_value=1)
+        _check_positive_int(self.payload_rate_limit_window_s, "session.payload_rate_limit_window_s", min_value=1)
+        if not isinstance(self.require_broker_id, bool):
+            raise ConfigError("session.require_broker_id must be a bool")
+        if not isinstance(self.require_session_id, bool):
+            raise ConfigError("session.require_session_id must be a bool")
+        _check_positive_int(self.max_sessions, "session.max_sessions", min_value=1)
 
 
 @dataclass(frozen=True)
@@ -370,10 +442,18 @@ class ScorerConfig:
     batch_size: int = 16
     local_files_only: bool = False
     malicious_labels: tuple[str, ...] = DEFAULT_MALICIOUS_LABELS
+    allow_stub: bool = True
 
     def __post_init__(self) -> None:
         if not isinstance(self.provider, str) or self.provider not in VALID_SCORER_PROVIDERS:
             raise ConfigError(f"Unsupported scorer.provider: {self.provider!r}")
+        if not isinstance(self.allow_stub, bool):
+            raise ConfigError("scorer.allow_stub must be a bool")
+        if self.provider == "stub" and not self.allow_stub:
+            raise ConfigError(
+                "scorer.provider='stub' is disallowed when scorer.allow_stub=false; "
+                "configure 'horizon_small' or 'prompt_guard_2'"
+            )
         if not isinstance(self.model_path, str) or not self.model_path.strip():
             raise ConfigError("scorer.model_path must be a non-empty string")
         if self.revision is not None and (not isinstance(self.revision, str) or not self.revision.strip()):
@@ -429,6 +509,13 @@ class RuntimeConfig:
     timeout_ms: int
     circuit_breaker_failures: int
     circuit_breaker_reset_s: int
+
+    def __post_init__(self) -> None:
+        _check_positive_int(self.max_workers, "runtime.max_workers", min_value=1)
+        _check_positive_int(self.max_pending_tasks, "runtime.max_pending_tasks", min_value=0)
+        _check_positive_int(self.timeout_ms, "runtime.timeout_ms", min_value=1)
+        _check_positive_int(self.circuit_breaker_failures, "runtime.circuit_breaker_failures", min_value=1)
+        _check_positive_int(self.circuit_breaker_reset_s, "runtime.circuit_breaker_reset_s", min_value=1)
 
 
 class KBAllowlist:
@@ -515,6 +602,15 @@ class SafetyConfig:
         persistence_window = _require_int(ses, "persistence_window", min_value=1)
         if persistence_count > persistence_window:
             raise ConfigError("session.persistence_count cannot exceed session.persistence_window")
+        require_broker_id = (
+            _require_bool(ses, "require_broker_id") if "require_broker_id" in ses else False
+        )
+        require_session_id = (
+            _require_bool(ses, "require_session_id") if "require_session_id" in ses else False
+        )
+        max_sessions = (
+            _require_int(ses, "max_sessions", min_value=1) if "max_sessions" in ses else 10000
+        )
         session = SessionConfig(
             ttl_seconds=_require_int(ses, "ttl_seconds", min_value=1),
             persistence_enabled=_require_bool(ses, "persistence_enabled"),
@@ -524,12 +620,16 @@ class SafetyConfig:
             security_rate_limit_window_s=_require_int(ses, "security_rate_limit_window_s", min_value=1),
             payload_rate_limit_count=_require_int(ses, "payload_rate_limit_count", min_value=1),
             payload_rate_limit_window_s=_require_int(ses, "payload_rate_limit_window_s", min_value=1),
+            require_broker_id=require_broker_id,
+            require_session_id=require_session_id,
+            max_sessions=max_sessions,
         )
 
         sc = _require_section(data, "scorer")
         provider = _require_str(sc, "provider")
         if provider not in VALID_SCORER_PROVIDERS:
             raise ConfigError(f"Unsupported scorer.provider: {provider!r}")
+        allow_stub = _require_bool(sc, "allow_stub") if "allow_stub" in sc else True
         revision = sc.get("revision")
         if revision is not None and (not isinstance(revision, str) or not revision.strip()):
             raise ConfigError("scorer.revision must be null or a non-empty commit SHA string")
@@ -579,6 +679,7 @@ class SafetyConfig:
             batch_size=batch_size,
             local_files_only=local_files_only,
             malicious_labels=malicious_labels,
+            allow_stub=allow_stub,
         )
 
         run = _require_section(data, "runtime")
@@ -602,8 +703,12 @@ class SafetyConfig:
 
 
 def load_config(path: Optional[Path] = None, *, use_stdlib_only: bool = False) -> SafetyConfig:
-    """Load and fail-fast validate SafetyConfig from YAML."""
-    cfg_path = DEFAULT_CONFIG_PATH if path is None else Path(path)
+    """Load and fail-fast validate SafetyConfig from YAML (supports SAFETY_CONFIG_PATH env override)."""
+    if path is None:
+        env_path = os.environ.get("SAFETY_CONFIG_PATH")
+        cfg_path = Path(env_path.strip()) if env_path and env_path.strip() else DEFAULT_CONFIG_PATH
+    else:
+        cfg_path = Path(path)
     if not cfg_path.is_file():
         raise ConfigError(f"Configuration file not found: {cfg_path}")
     try:

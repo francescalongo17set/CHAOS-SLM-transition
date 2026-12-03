@@ -197,3 +197,35 @@ def test_ok_descriptor_enforces_sanitized_input_and_tuple_sanitized_history():
             sanitized_history=(),
             target_route="static_response",
         )
+
+
+def test_descriptor_rejects_bool_nan_inf_scores_latency_and_blank_session_id():
+    for bad_score in (True, False, float("nan"), float("inf"), -0.01, 1.01):
+        with pytest.raises(ValueError):
+            SafetyDescriptor(
+                safety_pass=True,
+                status_code=StatusCode.OK,
+                risk_score=bad_score,  # type: ignore[arg-type]
+                sanitized_input="ok",
+                sanitized_history=(),
+            )
+
+    for bad_lat in (True, False, float("nan"), float("inf"), -1.0):
+        with pytest.raises(ValueError):
+            SafetyDescriptor(
+                safety_pass=True,
+                status_code=StatusCode.OK,
+                sanitized_input="ok",
+                sanitized_history=(),
+                latency_ms=bad_lat,  # type: ignore[arg-type]
+            )
+
+    for bad_sid in ("", "   ", 123):
+        with pytest.raises(ValueError):
+            SafetyDescriptor(
+                safety_pass=True,
+                status_code=StatusCode.OK,
+                sanitized_input="ok",
+                sanitized_history=(),
+                session_id=bad_sid,  # type: ignore[arg-type]
+            )

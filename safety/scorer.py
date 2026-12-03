@@ -622,9 +622,10 @@ class HFSequenceScorer(Scorer):
                 if win_text is None:
                     q_fallback_skeleton_needed = True
                 elif contains_non_latin_letters(win_text):
-                    skeleton_windows_checked += 1
                     skel_ids, _ = self._encode_with_offsets(to_skeleton(win_text))
-                    skeleton_chunks.append(skel_ids[: self._content_window])
+                    for sk_chunk, _ in self._slice_id_windows(skel_ids):
+                        skeleton_windows_checked += 1
+                        skeleton_chunks.append(sk_chunk)
 
         if q_fallback_skeleton_needed:
             skel_q_ids, _ = self._encode_with_offsets(to_skeleton(question_nfkc))
@@ -645,9 +646,10 @@ class HFSequenceScorer(Scorer):
                     if hasattr(self._tokenizer, "decode"):
                         comp_text = str(self._tokenizer.decode(comp_ids, skip_special_tokens=True))
                         if contains_non_latin_letters(comp_text):
-                            skeleton_windows_checked += 1
                             skel_ids, _ = self._encode_with_offsets(to_skeleton(comp_text))
-                            skeleton_chunks.append(skel_ids[: self._content_window])
+                            for sk_chunk, _ in self._slice_id_windows(skel_ids):
+                                skeleton_windows_checked += 1
+                                skeleton_chunks.append(sk_chunk)
                     else:
                         comp_fallback_needed = True
 
@@ -670,9 +672,10 @@ class HFSequenceScorer(Scorer):
                     if c_text is None:
                         c_fallback = True
                     elif contains_non_latin_letters(c_text):
-                        skeleton_windows_checked += 1
                         skel_ids, _ = self._encode_with_offsets(to_skeleton(c_text))
-                        skeleton_chunks.append(skel_ids[: self._content_window])
+                        for sk_chunk, _ in self._slice_id_windows(skel_ids):
+                            skeleton_windows_checked += 1
+                            skeleton_chunks.append(sk_chunk)
             if c_fallback:
                 skel_c_ids, _ = self._encode_with_offsets(to_skeleton(candidate))
                 for sk_chunk, _ in self._slice_id_windows(skel_c_ids):
