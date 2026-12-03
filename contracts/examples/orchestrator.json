@@ -22,6 +22,25 @@
   "out": {
     "route": "lightweight",
     "reason": "single_lookup",
-    "confidence": 0.91
+    "confidence": 0.91,
+    "head_probs": {
+      "scope_check": {
+        "in_scope": 0.98,
+        "out_of_scope": 0.01,
+        "quick_reply": 0.01
+      },
+      "feature_classification": {
+        "regulatory_consultation": 0.02,
+        "product_policy_analysis": 0.9,
+        "comparison": 0.02,
+        "ibip_screening": 0.02,
+        "client_drafting": 0.02,
+        "none": 0.02
+      },
+      "complexity_estimation": {
+        "simple": 0.98,
+        "complex": 0.02
+      }
+    }
   }
 }

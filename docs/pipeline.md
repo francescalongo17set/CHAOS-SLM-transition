@@ -98,6 +98,17 @@ Nobody owns this one. It is a fixed message in `pipeline/run.py`.
 
 `rag/` (parsing, chunking, embedding, vector store, retrieval) is shared by `lightweight` and `agentic`. It is the one folder systems may import, and it imports no system. Types are in `contracts/rag.py`. Plan: [`rag-implementation-plan.md`](rag-implementation-plan.md).
 
+## API (for the UI)
+
+`api/app.py` is the HTTP layer the UI talks to. It only translates: it builds the context from the request, calls `pipeline.run_detailed` and maps the result to the UI's answer shape (route, status, sources, verification). It holds no system code.
+
+- `GET /policies`: the seeded policies, one clause per chunk, so every source an answer cites opens in the reader.
+- `POST /answers`: one question. `conversationId` becomes the session id. A retry with the same `requestId` returns the first answer.
+- Run: `pip install -r api/requirements.txt`, then `uvicorn api.app:app --port 8000`. The router and the embedder load at start-up.
+- With the UI: `NAVISIO_API_BASE=http://localhost:8000 NAVISIO_SESSION_COOKIE=dev PORT=3010 node server/local.mjs` in `ui/navisio-policy-desk`, and set the cookie `dev=1` in the browser (the UI refuses to call the API without a token or session cookie).
+- Router: `ORCH_BACKEND=laya` (default) needs `pip install laya==0.4.31` and the checkpoint (`ORCH_MODEL_DIR`); `ORCH_BACKEND=stub` runs without it.
+- Knowledge base: `python -m rag.build_kb` (needs the PDFs in `data-generation/data/raw/` and sentence-transformers). With `RAG_EMBEDDER=fake` it builds a toy one for wiring tests.
+
 ## Connecting the parts
 
 Only `pipeline/` connects the parts, in the order above. You normally do not need to touch it.
