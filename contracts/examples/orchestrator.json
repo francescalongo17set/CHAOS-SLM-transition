@@ -13,7 +13,9 @@
         }
       ],
       "selected_policy": "POLICY_1",
-      "library": "LIBRARY_1"
+      "library": "LIBRARY_1",
+      "attachments": [],
+      "session_id": "SESSION_1"
     },
     "tau": null
   },
