@@ -151,7 +151,7 @@ def strip_margins(pages):
                 if bb[1] < MARGIN * p["H"] or bb[3] > (1 - MARGIN) * p["H"]:
                     seen.add(digits_off(txt))
         cnt.update(seen)
-    repeated = {k for k, v in cnt.items() if v >= min(0.30 * n, 10) and k}
+    repeated = {k for k, v in cnt.items() if v >= max(2, min(0.30 * n, 10)) and k}  # max(2, ..): short attachments keep their titles (not in the data build)
     removed = collections.Counter()
     for p in pages:
         for b in p["blocks"]:
