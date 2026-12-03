@@ -82,3 +82,9 @@ Each step folder depends only on `contracts/rag.py` and `config.py`, never on a 
 - **CI** installs `pymupdf` as well as `pytest` and `numpy`, so the parser and attachment tests run there. The real model and the parity tests stay `slow`.
 - **`gather`** also takes `k`, and returns `(Retrieval, trace)`; the trace is logged and not part of `Answer`.
 - **`KnowledgeBaseMissing`** is raised by `retrieve` (so by the lightweight path only) when `base/` is empty. Attachment ingestion does not need the base.
+
+## Follow-ups (not in this PR)
+
+- **Rewritten question.** The SLM rewrites the user question into a standalone one, and the answer writer and the RAG should receive that, not the original. `OrchestratorOut` has no field for it yet: add `rewritten_question: Optional[str]`, and have `pipeline/run.py` pass `rewritten_question or question` to the branch systems (verification keeps the original). `rag/` needs no change, since `retrieve` and `gather` accept any query. Open point for the safety owner: whether the rewritten text needs its own check.
+- **Real stage 2:** the writer SLM's `decide` (prompt, model) replaces the stub in `lightweight/src/run.py`.
+- **`selected_policy`** narrowing of round 2, once there is a score threshold worth tuning.
