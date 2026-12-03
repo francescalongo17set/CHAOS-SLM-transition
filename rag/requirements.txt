@@ -1,0 +1,4 @@
+# core: numpy only. Extras below are imported lazily.
+numpy
+pymupdf  # PDF parsing (also used by the CI tests)
+sentence-transformers  # bge-m3 embedder (pulls torch); not needed with RAG_EMBEDDER=fake

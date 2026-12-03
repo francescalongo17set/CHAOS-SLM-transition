@@ -20,7 +20,7 @@ Each system has its own folder and one entry point `run(XIn) -> XOut`, typed in 
 | [`orchestrator/baselines/`](orchestrator/baselines/) | Zero-shot baselines for the orchestrator: shared package, Kev and Laya pipelines, run logs and reports |
 | [`orchestrator/fine-tuning/`](orchestrator/fine-tuning/) | Fine-tuning of the best baseline (Kev-0.8B): shared data step, training and calibration code, plans |
 | [`lightweight/`](lightweight/) | RAG + answer writer (stub). `notebooks/` holds the early notebook: prompting Qwen2.5-1.5B-Instruct for grounded QA over policy chunks |
-| [`rag/`](rag/) | Shared RAG module (parse, chunk, embed, store, retrieve) used by `lightweight` and `agentic`. Planned: see [docs/rag-implementation-plan.md](docs/rag-implementation-plan.md) |
+| [`rag/`](rag/) | Shared RAG module (parse, chunk, embed, store, retrieve) used by `lightweight` and `agentic`. Build the seeded store with `python -m rag.build_kb`. Plan and deviations: [docs/rag-implementation-plan.md](docs/rag-implementation-plan.md) |
 | [`contracts/`](contracts/) | Typed In/Out of every system, with examples |
 | [`pipeline/`](pipeline/) | The only code that composes systems |
 | [`safety/`](safety/), [`orchestrator/src/`](orchestrator/src/), [`quick_reply/`](quick_reply/), [`agentic/`](agentic/), [`verification/`](verification/) | One system each (stubs) |

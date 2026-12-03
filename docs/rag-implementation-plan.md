@@ -1,6 +1,6 @@
 # RAG module: implementation plan
 
-Branch: `feature/rag-module` (from `main`). Status: plan agreed, code not started.
+Branch: `feature/rag-module` (from `main`). Status: implemented (steps 1 to 10 of the work order). See "Deviations from the plan" at the end.
 
 ## Goal
 
@@ -71,3 +71,14 @@ Each step folder depends only on `contracts/rag.py` and `config.py`, never on a 
 - **Stage 2 is stubbed.** The real `decide` (prompt, model) belongs to the answer-writer work.
 - **Generic chunker quality** is untested on real user documents; the policy chunker's heading heuristics do not carry over.
 - **Memory.** bge-m3 needs several GB of RAM; the singleton is loaded once per process.
+
+## Deviations from the plan (found while implementing)
+
+- **Store directory:** `rag/store_data/` (git-ignored), not `rag/store/`, because `rag/store/` is the package holding the store code.
+- **Attachment `doc_id`** hashes the owner together with the content (`att_` + sha256 of owner and bytes, 16 hex). A pure content hash made two owners attaching the same file collide on `chunk_id` and overwrite each other. Same owner and file is still a no-op.
+- **`ContextWindow.session_id`** was added next to `attachments`: owner scoping needs an id. An attachment with an empty `session_id` is ignored with a note.
+- **Module names:** the ingestion steps live in `rag/steps.py` (a module called `ingest` would be shadowed by the `rag.ingest()` function). `rag.ingest()` is the ungated convenience wrapper; the pipeline composes the steps itself to put the safety check in between (`pipeline/attachments.py`).
+- **Parser:** margin stripping needs a line to repeat on at least 2 pages (`max(2, ...)`). The data build's rule (`min(0.30 * pages, 10)`) deleted the title of a one-page document. Parity on the three policy PDFs is unchanged (verified).
+- **CI** installs `pymupdf` as well as `pytest` and `numpy`, so the parser and attachment tests run there. The real model and the parity tests stay `slow`.
+- **`gather`** also takes `k`, and returns `(Retrieval, trace)`; the trace is logged and not part of `Answer`.
+- **`KnowledgeBaseMissing`** is raised by `retrieve` (so by the lightweight path only) when `base/` is empty. Attachment ingestion does not need the base.
