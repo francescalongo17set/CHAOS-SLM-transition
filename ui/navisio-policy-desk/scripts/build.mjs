@@ -1,0 +1,11 @@
+import {build} from 'esbuild';
+import {mkdir,readFile,writeFile,rm} from 'node:fs/promises';
+await rm('dist',{recursive:true,force:true});
+await mkdir('dist/server',{recursive:true});
+const result=await build({entryPoints:['src/main.jsx'],bundle:true,minify:true,write:false,outdir:'out',define:{'process.env.NODE_ENV':'"production"'}});
+const js=result.outputFiles.find(f=>f.path.endsWith('.js')).text;
+const css=result.outputFiles.find(f=>f.path.endsWith('.css')).text;
+const html='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Policy Desk | Navisio</title><link rel="stylesheet" href="/desk.css"><div id="root"></div><script src="/desk.js" defer></script></html>';
+const files={'/':['text/html',html],'/desk.js':['application/javascript',js],'/desk.css':['text/css',css]};
+const worker=(await readFile('server/api.mjs','utf8'))+'\nconst assets='+JSON.stringify(files)+';\nexport default {async fetch(request,env){const path=new URL(request.url).pathname;if(path.startsWith("/api/"))return api(request,env);const asset=Object.hasOwn(assets,path)&&assets[path];return asset?new Response(asset[1],{headers:{"Content-Type":asset[0]+"; charset=utf-8"}}):new Response("Not found",{status:404});}};';
+await writeFile('dist/server/index.js',worker);
