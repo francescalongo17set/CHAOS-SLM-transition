@@ -8,7 +8,7 @@ The Lightweight path answers single-lookup questions. It retrieves 5 passages fr
 
 When the passages do not contain the answer, the expected output is `{"risposta": "Non indicato nei documenti.", "fonte": null, "chunk_ids": []}`.
 
-**Status (3 Dec 2026):** run A (the saved adapter) is trained and evaluated on the test set; run B (retraining, see below) has its code ready and has not run yet. The data step is rebuilt in code and checked against the files used on Kaggle. `src/run.py` (the pipeline entry point) is still a stub: retrieval and model loading are not wired in yet.
+**Status (3 Dec 2026):** run A (the saved adapter) is trained and evaluated on the test set; run B (retraining, see below) is trained and evaluated on validation (74% accuracy); its test run (step C) is pending. The data step is rebuilt in code and checked against the files used on Kaggle. `src/run.py` (the pipeline entry point) is still a stub: retrieval and model loading are not wired in yet.
 
 ## Layout
 
@@ -124,7 +124,7 @@ Limits of these metrics:
 - The gold labels are LLM-written and unreviewed (`verified: false`).
 - The real check is human review on a hand-written golden set.
 
-## Run B: retraining (code ready, not run yet)
+## Run B: retraining (trained; test pending)
 
 Same dataset, three changes, everything else as in run A so the effect is measurable:
 
@@ -148,6 +148,33 @@ How to run it:
    `python lightweight/fine-tuning/common/compare.py lightweight/fine-tuning/runs/qwen-3.5-4b-lora-a/qwen_lora.jsonl lightweight/fine-tuning/runs/qwen-3.5-4b-lora-b/qwen_lora_b_test.jsonl --names "run A" "run B"`
 
 The time estimates come from run A (about 15 s per step with shorter prompts); prompts with 5 chunks are about 3 times longer.
+
+### Run B results so far
+
+Training ran on 3 Dec 2026: 3 epochs, 567 steps, 4 h 16 min on a T4, no rows dropped by the length limit. Details and hashes: `fine-tuning/runs/qwen-3.5-4b-lora-b/run.json`.
+
+| epoch | validation loss |
+|---|---|
+| 1 | **0.2337** (kept) |
+| 2 | 0.2343 |
+| 3 | 0.2503 |
+
+The model learned almost everything in the first epoch; epoch 3 starts to overfit. The kept adapter is the end of epoch 1.
+
+Validation, 150 questions (`summary_validation.json`):
+
+| measure | run B |
+|---|---|
+| accuracy | 74.0% (111/150) |
+| answerable / absent | 70.0% / 90.0% |
+| valid JSON | 100% |
+| false "Non indicato" | 4.2% (5/120) |
+| cites a gold chunk | 81.7% |
+| single value / conditional / multi fact | 91.7% / 60.5% / 27.3% |
+| all gold retrieved / gold partly missing | 78.6% / 17.6% |
+| latency mean / p95 | 5.0 s / 7.0 s |
+
+These questions differ from the test set, so they cannot be compared with the run A and zero-shot tables above. The comparison is made on the test set (step C). The weak spot is multi-fact questions whose gold chunks are not all retrieved: a retrieval problem, to be tested separately (neighbour chunks) without retraining.
 
 ## Reproduce
 

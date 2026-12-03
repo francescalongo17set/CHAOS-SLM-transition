@@ -1,0 +1,91 @@
+{
+  "run_id": "qwen-3.5-4b-lora-b",
+  "task": "answer writer (Lightweight path): grounded QA over 5 retrieved chunks, JSON output {risposta, fonte, chunk_ids}",
+  "base_model": "unsloth/Qwen3.5-4B",
+  "method": "LoRA on a 4-bit base (Unsloth + TRL SFTTrainer, completion-only loss)",
+  "lora": {
+    "r": 8,
+    "alpha": 16,
+    "dropout": 0,
+    "target_modules": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj",
+      "gate_proj",
+      "up_proj",
+      "down_proj"
+    ]
+  },
+  "training": {
+    "data": "lightweight/fine-tuning/data/train_retrieved.jsonl (753 rows, 0 dropped by the 4096-token limit), rebuilt by common/build_data.py",
+    "data_sha256": "fe23c8dc573e211c57df976911181e42437fec7e04ca303f49c115569bf5f37a",
+    "validation_data": "lightweight/fine-tuning/data/validation_retrieved.jsonl (133 rows), for eval_loss at the end of each epoch",
+    "validation_data_sha256": "ab9da18e82cde2e0f8bcbd6b0d045863c0884234d9dcd937e62c3078eec9884b",
+    "max_length": 4096,
+    "epochs": 3,
+    "global_steps": 567,
+    "per_device_batch": 1,
+    "gradient_accumulation": 4,
+    "learning_rate": 0.0001,
+    "warmup_steps": 10,
+    "scheduler": "linear",
+    "optimizer": "adamw_8bit",
+    "weight_decay": 0.01,
+    "seed": 3407,
+    "train_loss_mean": 0.18475,
+    "eval_loss_per_epoch": [
+      {
+        "epoch": 1,
+        "step": 189,
+        "eval_loss": 0.23368
+      },
+      {
+        "epoch": 2,
+        "step": 378,
+        "eval_loss": 0.23429
+      },
+      {
+        "epoch": 3,
+        "step": 567,
+        "eval_loss": 0.25029
+      }
+    ],
+    "best_epoch": 1,
+    "best_eval_loss": 0.23368,
+    "kept_adapter": "best epoch (load_best_model_at_end on eval_loss): checkpoint-189, end of epoch 1",
+    "training_minutes": 256.37,
+    "notebook": "lightweight/fine-tuning/qwen/kaggle_qwen_ft_b.ipynb (step B, saved version)"
+  },
+  "evaluation": {
+    "validation": {
+      "split": "validation (150 questions)",
+      "inputs_sha256": "8bc744d2749459449f61f317d438260ca4784429c5035cacdcc8295c6cfb0083",
+      "predictions": "qwen_lora_b_validation.jsonl",
+      "summary": "summary_validation.json"
+    },
+    "test": "pending (step C, run once)",
+    "max_context": 4096,
+    "max_new_tokens": 256,
+    "decoding": "greedy",
+    "thinking": "disabled"
+  },
+  "adapter": {
+    "stored_in": "Kaggle notebook output of kaggle_qwen_ft_b (run_b_adapter.zip); local copy in lightweight/fine-tuning/model_adapters/qwen-3.5-4b-lora-b/ (git-ignored)",
+    "adapter_model.safetensors_sha256": "2115c16df8ef3a53d3811a1bd1afce6d83ad0e128dd88d1480a02d7edc8138f1",
+    "adapter_config.json_sha256": "2c7d21d7847583e5cd49ad28d3bcab101c694ba2c33472248914d6515c289575"
+  },
+  "environment": {
+    "gpu": "Tesla T4",
+    "unsloth": "2026.11.13",
+    "transformers": "5.17.0",
+    "trl": "1.15.0",
+    "peft": "0.21.2",
+    "torch": "2.11.0+cu130",
+    "note": "Kaggle Tesla T4, no bfloat16 (float32)"
+  },
+  "open_points": [
+    "Run B is compared with run A and zero-shot Qwen only on the test set (same 493 questions): validation numbers are not comparable with the run A test numbers.",
+    "Labels are draft (verified: false)."
+  ]
+}
