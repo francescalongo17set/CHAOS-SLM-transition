@@ -81,20 +81,11 @@ Routing convention: confidence **> tau** keeps a lightweight prediction in light
 
 Of 221 test rows predicted lightweight, 31 (14%) are unsafe before tau.
 
-### Recheck on the human-verified rows (300 rows)
-
-A set of 300 human-verified questions (`evaluation/router_calibration/calibration.jsonl`) was used to recheck the frozen values with `orchestrator/confidence/recalibrate.py` (procedure: `RECALIBRATION.md`; results: `orchestrator/confidence/recalibration/`).
-
-- Refitted temperatures 6.78 / 5.94 / 8.81 are close to the frozen 7.05 / 6.17 / 9.67. Weights 6:1:6 and 5:1:5 are equivalent (AUROC 0.763 vs 0.762).
-- The frozen config on these rows: 89 sent to lightweight, 4 unsafe (4.5%, Wilson upper bound 11.0%).
-- No tolerance can be certified on 300 rows (7.5% and 5% are not reachable; the nested check is harsh because there are only 16 scenario groups).
-- **Decision: keep the frozen config** (`confidence.json` unchanged). `recalibrate.py` only writes a proposal and never edits it.
-
 ### Why it is provisional (the weaknesses, in order of importance)
 
 1. **Coverage collapsed on test**: 68% in OOF, 37% on test. Consequence in production: roughly **two out of three simple lookups are escalated to agentic**, which is empty. Likely cause (not verified): the temperatures were fitted on OOF models trained on 80% of the data and are applied to the shipped model trained on 100%, so its probabilities are probably softened too much. Fix: refit the temperatures on the shipped model.
 2. **The 10% bound is not certified on test** (upper bound 10.2%): 82 rows is too few.
-3. **Synthetic training data; the human-verified check is small (300 rows).** The labels were written by LLMs. In the label audit (7 of 86 suspicious rows judged), 3 were wrong gold labels, 3 model errors, 1 ambiguous, so some "unsafe" rows may be safe. The 5% tolerance was not reachable as measured; 7.5% does not hold for D.
+3. **Synthetic data, no human gold set.** The labels were written by LLMs. In the label audit (7 of 86 suspicious rows judged), 3 were wrong gold labels, 3 model errors, 1 ambiguous, so some "unsafe" rows may be safe. The 5% tolerance was not reachable as measured; 7.5% does not hold for D.
 4. **Weights are not identified.** The optimum is a flat plateau (all top combinations within 0.777 to 0.7775 AUROC; per-fold best weights range from 10:2:5 to 5:1:10). 5:1:5 is a reasonable pick, not a measured optimum. The feature head adds about 0.016 AUROC.
 5. **Calibration assumes `logged_temperature = 5.0`.** The serving path reproduces the Kaggle probabilities within 0.008; near tau that is enough to flip a route. If the `laya` version or the checkpoint changes, recheck.
 6. **No refuse gate.** 66 false refusals on test, 31 of them gold-lightweight with high confidence (median 0.93), so confidence cannot catch them. Better labels or retraining of the scope head are needed.
