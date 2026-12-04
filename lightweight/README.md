@@ -103,7 +103,7 @@ How to read it:
 - **Run B finds the right fact more often** (304 vs 284 and 287, significant against both). Run A did not (p = 0.80): its gain came only from format and citations. Training with the 5 retrieved chunks, as at test time, is what made the difference.
 - It is the fastest (5.0 s mean) and always returns valid JSON.
 - It says "Non indicato" on answerable questions 18 times, against 11 for zero-shot Qwen (not significant, p = 0.21): to watch.
-- Multi-fact questions stay weak (16%) and, when retrieval misses part of the evidence, accuracy drops to 18% (84% when all gold passages are retrieved). The next gain comes from retrieval (adding neighbour chunks), not from more training.
+- Multi-fact questions stay weak (16%) and, when retrieval misses part of the evidence, accuracy drops to 18% (84% when all gold passages are retrieved). Adding the neighbouring passages was tested and did not help enough (see "Neighbour chunks" below), so the open lever is retrieval itself, not more training.
 - Llama often breaks the JSON format zero-shot, which is why it is far behind. It is kept as a reference and is not fine-tuned here.
 
 ## Metrics
@@ -182,6 +182,27 @@ Validation, 150 questions (`summary_validation.json`):
 
 Validation questions differ from the test set, so these numbers are not compared with the tables above. The test results (step C, run once on 4 Dec 2026) are in "Results" at the top: `summary_test.json` and `qwen_lora_b_test.jsonl` in the run folder.
 
+### Neighbour chunks (experiment closed, not adopted)
+
+Idea: add the passage before and after each of the first retrieved ones (document order), to recover evidence that retrieval split across passages. Run B was **not retrained**; only the prompt changed. Validation split (150 questions), token budget 4k or 8k, retrieved passages never dropped. Code: `common/neighbors.py`, `common/build_neighbors.py`, `qwen/kaggle_qwen_neighbors.ipynb`. Raw outputs: `runs/qwen-3.5-4b-lora-b/neighbors/`.
+
+| | run B, 5 passages | neighbours 4k | neighbours 8k |
+|---|---|---|---|
+| accuracy | 74.0% (111) | 75.3% (113), p = 0.82 | 76.0% (114), p = 0.68 |
+| right fact in the answer | 89 | 93, p = 0.29 | 95, p = 0.15 |
+| "Non indicato" on answerable questions | 5 | 1, p = 0.125 | 0, p = 0.062 |
+| multi-fact questions | 27% (6/22) | 41% (9/22) | 36% (8/22) |
+| gold passages partly missing | 18% (3/17) | 35% (6/17) | 29% (5/17) |
+| mean latency (T4) | 4.97 s | 7.38 s | 10.62 s |
+| mean prompt tokens | 2186 | 3640 | 5530 |
+
+p = exact McNemar, paired on the same questions (`common/compare.py`).
+
+- The gains are 2 to 3 questions out of 150 and none is significant. The multi-fact and partly-missing groups have 22 and 17 questions: too few to conclude.
+- The clearest effect is fewer false "Non indicato" (5 -> 1 -> 0), plausible with more context, but still not significant.
+- Latency rises by 48% (4k) and 114% (8k). Citing a gold passage does not improve (83% and 81% against 82%).
+- **Decision:** default stays 5 passages. If the latency budget allows, retry the 4k variant on a larger set (the reviewed golden set). The test split is not reused for this choice. Validation and test numbers are not comparable (74.0% here, 78.9% on the test).
+
 ## Reproduce
 
 From the repository root, no GPU needed:
@@ -193,6 +214,30 @@ pytest -q
 ```
 
 Training and evaluation run on a free Kaggle T4 with the notebooks in `fine-tuning/qwen/`. The adapter weights are not in git: they are in the Kaggle Dataset `devarion/navisio-final` (`model_adapters/qwen/`), and `runs/qwen-3.5-4b-lora-a/run.json` stores their sha256.
+
+### Running the fine-tuned model (run B)
+
+What is needed, and where each piece is:
+
+| Piece | Where | In git? |
+|---|---|---|
+| Base model `unsloth/Qwen3.5-4B` (4-bit) | downloaded from Hugging Face by name (`adapter_config.json`), Apache 2.0 | no (public) |
+| LoRA adapter `adapter_model.safetensors` (42.5 MB) + `adapter_config.json`, tokenizer files | Kaggle Dataset [`francescalongo17set/qwen-lora-b-adapter`](https://www.kaggle.com/datasets/francescalongo17set/qwen-lora-b-adapter) (Apache 2.0, with a model card) | **no** (git-ignored) |
+| Prompt | `fine-tuning/common/prompt.py`, `build_prompt(..., training=False)` | yes |
+| Retrieval (bge-m3 top 5) | `rag/` | yes |
+
+Get the adapter and check it, from the repository root:
+
+```bash
+pip install kaggle        # once; needs a Kaggle account and API token (kaggle.com > Settings > API)
+kaggle datasets download -d francescalongo17set/qwen-lora-b-adapter --unzip -p lightweight/fine-tuning/model_adapters/qwen-3.5-4b-lora-b
+shasum -a 256 lightweight/fine-tuning/model_adapters/qwen-3.5-4b-lora-b/adapter_model.safetensors
+# expected: 2115c16df8ef3a53d3811a1bd1afce6d83ad0e128dd88d1480a02d7edc8138f1
+```
+
+On Kaggle, add the Dataset as an Input of the notebook: the files appear under `/kaggle/input/qwen-lora-b-adapter/`. Without the Kaggle CLI, the Download button on the Dataset page gives the same zip.
+
+The adapter must be exactly the evaluated one: the sha256 above is also in `runs/qwen-3.5-4b-lora-b/run.json`. Memory: the 4-bit base plus the adapter fits a 16 GB Mac or a T4; an 8 GB machine is too small for the whole stack.
 
 ## How the data is built
 

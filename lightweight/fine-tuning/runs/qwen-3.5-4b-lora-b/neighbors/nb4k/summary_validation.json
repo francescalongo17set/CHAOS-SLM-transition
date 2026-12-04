@@ -1,0 +1,98 @@
+{
+  "total": 150,
+  "generated": 150,
+  "skipped_context": 0,
+  "valid_json": 150,
+  "correct_abstentions": 28,
+  "expected_abstentions": 30,
+  "answered_with_valid_citations": 109,
+  "answerable_evaluated": 120,
+  "total_inference_seconds": 1107.39,
+  "accuracy": {
+    "hits": 113,
+    "n": 150,
+    "rate": 0.7533
+  },
+  "accuracy_answerable": {
+    "hits": 85,
+    "n": 120,
+    "rate": 0.7083
+  },
+  "accuracy_unanswerable": {
+    "hits": 28,
+    "n": 30,
+    "rate": 0.9333
+  },
+  "content": {
+    "gold_value_match": {
+      "hits": 69,
+      "n": 120,
+      "rate": 0.575
+    },
+    "gold_numbers_match": {
+      "hits": 84,
+      "n": 105,
+      "rate": 0.8
+    },
+    "content_match": {
+      "hits": 93,
+      "n": 120,
+      "rate": 0.775
+    },
+    "cites_gold_chunk": {
+      "hits": 100,
+      "n": 120,
+      "rate": 0.8333
+    },
+    "false_abstention": {
+      "hits": 1,
+      "n": 120,
+      "rate": 0.0083
+    },
+    "mean_token_f1": 0.5991
+  },
+  "accuracy_by_question_type": {
+    "absent": {
+      "hits": 28,
+      "n": 30,
+      "rate": 0.9333
+    },
+    "conditional": {
+      "hits": 24,
+      "n": 38,
+      "rate": 0.6316
+    },
+    "multi_fact": {
+      "hits": 9,
+      "n": 22,
+      "rate": 0.4091
+    },
+    "single_value": {
+      "hits": 52,
+      "n": 60,
+      "rate": 0.8667
+    }
+  },
+  "accuracy_by_retrieval": {
+    "all_gold_retrieved": {
+      "hits": 79,
+      "n": 103,
+      "rate": 0.767
+    },
+    "gold_partly_missing": {
+      "hits": 6,
+      "n": 17,
+      "rate": 0.3529
+    }
+  },
+  "latency": {
+    "mean_s": 7.38,
+    "median_s": 7.37,
+    "p90_s": 9.54,
+    "p95_s": 10.27,
+    "max_s": 32.88,
+    "mean_prompt_tokens": 3639.9,
+    "mean_generated_tokens": 82.2,
+    "generated_tokens_per_s": 11.13
+  }
+}
