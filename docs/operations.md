@@ -55,7 +55,7 @@ The architecture test (`pipeline/tests/test_pipeline.py`) fails if a system impo
 
 ## CI (`.github/workflows/tests.yml`)
 
-On every push and pull request: Python 3.11, `pip install pytest numpy pymupdf fastapi httpx`, `pytest -q`. It does **not** run: the UI tests, the UI build, the slow tests, the experiment folders, or anything with the real model or the real knowledge base. A broken UI or a regression visible only with the real router passes CI.
+On every push and pull request: Python 3.11, `pip install pytest numpy pymupdf fastapi httpx python-multipart`, `pytest -q`. It does **not** run: the UI tests, the UI build, the slow tests, the experiment folders, or anything with the real model or the real knowledge base. A broken UI or a regression visible only with the real router passes CI.
 
 ## Repository hygiene
 
