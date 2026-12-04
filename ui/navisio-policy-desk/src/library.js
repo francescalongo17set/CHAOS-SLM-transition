@@ -14,6 +14,7 @@ async function store(action,write=false){
   });
 }
 export const listLocal=()=>store(s=>s.getAll());
+export const deleteLocal=id=>store(s=>s.delete(id),true);
 export async function saveLocal(file){
   let pages=[];
   if(/\.pdf$/i.test(file.name)){

@@ -47,13 +47,14 @@ class Hit:
 
 @dataclass(frozen=True)
 class Retrieval:
-    attachment_hits: list[Hit] = field(default_factory=list)  # round 1: the session's attachments
+    attachment_hits: list[Hit] = field(default_factory=list)  # round 1: the user's private library
     kb_hits: list[Hit] = field(default_factory=list)  # round 2: the seeded knowledge base
 
 
 @dataclass(frozen=True)
 class Scope:
-    owner: str = ""  # session id; attachments of other owners are never searched
+    owner: str = ""  # user id; documents of other owners are never searched
+    policy: str = ""  # doc_id of a seeded policy; when set, the seeded KB search is limited to it
 
 
 @dataclass(frozen=True)

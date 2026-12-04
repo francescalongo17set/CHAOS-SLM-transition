@@ -51,7 +51,7 @@ def test_safety_block(client, monkeypatch):
 def test_lightweight_sources_open_the_cited_clause(client, knowledge_base, monkeypatch):
     route_to(monkeypatch, "lightweight")
     a = client.post("/answers", json=BODY).json()
-    assert {"documentId": "pol", "sectionId": "pol_p001_c01"} in a["sources"]
+    assert any(s["documentId"] == "pol" and s["sectionId"] == "pol_p001_c01" and s["excerpt"] for s in a["sources"])
     clauses = {s["id"] for d in client.get("/policies").json()["policies"] for doc in d["documents"] for s in doc["sections"]}
     assert all(s["sectionId"] in clauses for s in a["sources"])  # every citation resolves in the reader
 
@@ -60,9 +60,9 @@ def test_context_reaches_the_pipeline(client, monkeypatch):
     seen = {}
     monkeypatch.setattr(p, "run_detailed", lambda q, c: seen.update(q=q, c=c) or p.Result(p.Answer("ok"), "quick_reply"))
     body = dict(BODY, history=[{"role": "user", "text": "ciao", "status": "answered", "route": "quick"}])
-    client.post("/answers", json=body)
+    client.post("/answers", json=body, headers={"X-User-Id": "u1"})
     c = seen["c"]
-    assert (seen["q"], c.selected_policy, c.session_id) == ("recesso?", "pol", "c1")
+    assert (seen["q"], c.selected_policy, c.user_id) == ("recesso?", "pol", "u1")
     assert [(t.role, t.content) for t in c.history] == [("user", "ciao")]
 
 

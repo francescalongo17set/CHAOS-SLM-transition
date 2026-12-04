@@ -1,5 +1,7 @@
 # Integration plan: connecting the parts
 
+> **Update, 4 Dec 2026.** Open issue 1 (`selected_policy`) is done for a policy picked in the public library, and the private library, attachments and the public library view are built; see [known-issues.md](known-issues.md) (#13, #18, #33 to #36).
+>
 > **History.** This page records the decisions of 3 Dec 2026 and the contract changes. The current state is in [architecture.md](architecture.md) and the live list of problems and next steps is in [known-issues.md](known-issues.md); where they disagree, those win.
 
 Audit of `main` at `3414be8` (3 Dec 2026), updated after the work on `feature/orchestrator-serving`. How to run the stack: [running-locally.md](running-locally.md).
@@ -36,7 +38,7 @@ Audit of `main` at `3414be8` (3 Dec 2026), updated after the work on `feature/or
 1. **`selected_policy` is ignored by retrieval.** Round 2 searches every seeded policy. The UI resolves a citation only inside the active policy, so cross-policy hits show "Source unavailable". Fix: narrow round 2 to the selected policy (`Scope` gets a `policy` field), fall back to all when none is selected.
 2. **Citations display.** Clause ids are chunk ids, so chips read like `§ zurich_salute_p012_c03`, and each document carries a single page number. Needs a UI tweak or a richer source type.
 3. **Rewritten question.** The router should also return a standalone question for the writer and the retrieval (`rewritten_question` on `OrchestratorOut`, `pipeline/run.py` passes it on). Not built.
-4. **Tau and confidence are provisional.** Formula D, weights 5:1:5 and tau 0.9205 were fitted on synthetic data; on test only 37% of rows reached Lightweight and the 10% bound was not certified. Refit on the human-verified gold set. No refuse gate: 31 of 66 false refusals are high-confidence gold-lightweight rows.
+4. **Tau and confidence are provisional.** Formula D and weights 5:1:5 were fitted on synthetic data. The fitted tau (0.9205) sent too much to agentic, so tau is now set by hand to 0.68 on the calibration set (`NAVISIO_TAU`, tuner at `/tuner`). Refit the formula on the human-verified gold set. No refuse gate: 31 of 66 false refusals are high-confidence gold-lightweight rows.
 5. **`available_docs`.** The router sees the two seeded policies. Attachments were not in its training data.
 6. **Agentic is empty** and receives every sensitive, complex or low-confidence request. An interim fallback (lightweight with the full `gather` loop, status `review`) is proposed.
 7. **Safety, when it lands.** The unmerged `feat/safety-check` branch drops `attachments` and `session_id` from the context it returns, has no `run_chunks`, and its policy allowlist holds placeholders (`POLICY_1`), so real policy ids would be blocked. Attachments are also ingested before the question's safety check; they should be ingested after it. The UI has no attachment upload and the API no `/attachments` yet.
@@ -56,6 +58,6 @@ Audit of `main` at `3414be8` (3 Dec 2026), updated after the work on `feature/or
 | Contract | Change |
 |---|---|
 | `OrchestratorOut` | new `head_probs`; `confidence` is now formula D (provisional) |
-| `OrchestratorIn.tau` | `None` = frozen provisional tau, 0 or below = no override |
+| `OrchestratorIn.tau` | `None` = the serving tau (`NAVISIO_TAU`, else `confidence.json`, 0.68; changeable live from the tuner), 0 or below = no override |
 
 Planned: `rewritten_question` on `OrchestratorOut`; a `policy` field on the RAG `Scope`; a richer `Source` (document id, page, section title).

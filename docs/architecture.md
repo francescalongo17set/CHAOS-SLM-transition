@@ -11,7 +11,7 @@ Browser ──► UI (React) ──► Node proxy (ui/navisio-policy-desk/server
 
 | Component | Folder | Language | Job |
 |---|---|---|---|
-| UI | `ui/navisio-policy-desk/src` | React 19, built with esbuild | Chat, private library, request trace |
+| UI | `ui/navisio-policy-desk/src` | React 19, built with esbuild | Chat, private library, public library, request trace |
 | Node proxy | `ui/navisio-policy-desk/server`, `dist/server/index.js` | Node 20+ | Serves the UI, validates requests, forwards to the API with the user's credential, or answers with canned data in demo mode |
 | API | `api/` | FastAPI | Translates HTTP to `pipeline.run_detailed` and back. No system code. |
 | Pipeline | `pipeline/` | Python | The only code that composes systems |
@@ -21,16 +21,15 @@ Browser ──► UI (React) ──► Node proxy (ui/navisio-policy-desk/server
 
 ## Request flow (`pipeline/run.py`, `run_detailed`)
 
-1. **Attachments**: `pipeline/attachments.py` parses, chunks, safety-checks (per chunk), embeds and stores each attachment of the context. Failures become notes and never block the question. (Not reachable from the API today.)
-2. **Safety** (`safety.run.run`): may the question continue? If not, the result has route `safety` and a fixed message; nothing else runs. **Stub: always passes.**
-3. **Orchestrator** (`orch.run.run`): the router predicts the three heads, the confidence is computed, the dispatcher chooses the route and a reason. Details: [orchestrator.md](orchestrator.md).
-4. **Branch**:
+1. **Safety** (`safety.run.run`): may the question continue? If not, the result has route `safety` and a fixed message; nothing else runs. **Stub: always passes.**
+2. **Orchestrator** (`orch.run.run`): the router predicts the three heads, the confidence is computed, the dispatcher chooses the route and a reason. Details: [orchestrator.md](orchestrator.md).
+3. **Branch**:
    - `refuse`: fixed Italian message (`REFUSAL` in `pipeline/run.py`). No system runs.
    - `quick_reply`, `lightweight`, `agentic`: the system's `run` returns an `Answer(text, sources)`. All three are stubs today; lightweight does real retrieval, then returns a placeholder text with the retrieved passages as sources.
-5. **Verification** (`verification.run.run`): checks the answer. **Stub: passes everything.** Not run for `refuse` and `safety`.
-6. The pipeline returns a `Result(answer, route, safety_code, confidence, passed, notes)`. The API maps it to the UI's answer shape.
+4. **Verification** (`verification.run.run`): checks the answer. **Stub: passes everything.** Not run for `refuse` and `safety`.
+5. The pipeline returns a `Result(answer, route, safety_code, confidence, passed)`. The API maps it to the UI's answer shape.
 
-The question that safety returns (sanitised) and the context it returns are the only ones used downstream. `pipeline.run(question, context)` keeps the old signature and appends attachment notes to the answer text.
+The question that safety returns (sanitised) and the context it returns are the only ones used downstream. `pipeline.run(question, context)` keeps the old signature and returns the `Answer` alone.
 
 ## Routes
 
@@ -52,13 +51,13 @@ All are frozen dataclasses. The shared ones are in `contracts/common.py`:
 |---|---|
 | `Turn` | `role` (`user`/`assistant`), `content` |
 | `Attachment` | `filename`, `data` (bytes) |
-| `ContextWindow` | `history: list[Turn]`, `selected_policy`, `library`, `attachments`, `session_id` |
+| `ContextWindow` | `history: list[Turn]`, `selected_policy`, `library`, `user_id` |
 | `Source` | `id`, `text`. Ids look like `kb:zurich_salute_p012_c03` or `att:<doc>_p001_c00` |
 | `Answer` | `text`, `sources` |
 
-System contracts: `SafetyIn/Out` (+ `ChunkSafetyIn/Out`, `ChunkVerdict` for attachments), `OrchestratorIn/Out` (`route`, `reason`, `confidence`, `head_probs`; `tau` on the input), `QuickReplyIn/Out`, `LightweightIn/Out`, `AgenticIn/Out`, `VerificationIn/Out` (`passed`, `answer`). RAG types are in `contracts/rag.py` (`Chunk`, `Hit`, `Retrieval`, `Scope`, `Decision`, ...). Changing a contract means updating its example in `contracts/examples/` and telling the owners of the systems that use it.
+System contracts: `SafetyIn/Out` (+ `ChunkSafetyIn/Out`, `ChunkVerdict` for the private library), `OrchestratorIn/Out` (`route`, `reason`, `confidence`, `head_probs`; `tau` on the input), `QuickReplyIn/Out`, `LightweightIn/Out`, `AgenticIn/Out`, `VerificationIn/Out` (`passed`, `answer`). RAG types are in `contracts/rag.py` (`Chunk`, `Hit`, `Retrieval`, `Scope`, `Decision`, ...). Changing a contract means updating its example in `contracts/examples/` and telling the owners of the systems that use it.
 
-Fields of `ContextWindow` that are present but **not used yet**: `selected_policy` (retrieval ignores it), `library` (nothing reads it). `session_id` is the API's `conversationId`; it scopes attachments.
+Fields of `ContextWindow` that are present but **not used yet**: `library` (nothing reads it). `user_id` is the `X-User-Id` header set by the UI server; it scopes the private library. `selected_policy` limits the seeded search to that policy.
 
 ## The four rules (`CONTRIBUTING.md`, enforced by `pipeline/tests/test_pipeline.py`)
 

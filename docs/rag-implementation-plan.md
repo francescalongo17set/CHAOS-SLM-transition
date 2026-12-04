@@ -2,6 +2,8 @@
 
 Branch: `feature/rag-module` (from `main`). Status: implemented (steps 1 to 10 of the work order). See "Deviations from the plan" at the end.
 
+> **Update, 4 Dec 2026.** Superseded in three points by the private library work: attachments are now owned by the user (`ContextWindow.user_id`, which replaced `session_id`; the `attachments` field is gone), they enter through `POST /library` (`pipeline/library.py`, which rejects the whole PDF when one passage fails the safety check), and `Scope.policy` narrows round 2 to the policy chosen in the public library. Current behaviour: [retrieval-and-knowledge-base.md](retrieval-and-knowledge-base.md).
+
 ## Goal
 
 Extract the RAG pipeline used to build the synthetic data (`data-generation/data/code/`: `extract.py`, `chunk.py`, `embed.py`, `retrieve.py`) into a reusable top-level module `rag/` that both the lightweight and agentic paths can use. The mockup wires only `lightweight`.

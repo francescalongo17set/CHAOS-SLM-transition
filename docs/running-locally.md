@@ -74,7 +74,7 @@ make stub    # same, with the stub router: no checkpoint needed
 
 The UI refuses to call the backend without a credential, because in production the Navisio host signs the user in. Locally there is no host, so `make` starts the UI with `NAVISIO_DEV_LOGIN=1`, which makes the local Node server add the session cookie (`NAVISIO_SESSION_COOKIE=dev`) to each request. This lives only in `ui/navisio-policy-desk/server/local.mjs`; the production code path is unchanged.
 
-The private library is not wired up yet: `GET /library` returns an empty list and `POST /library` answers 501, so file uploads are rejected with a message.
+The private library works: PDFs uploaded from the UI go to `rag/store_data/attachments/` (git-ignored), per user. In local dev the user is the fixed dev login, so everyone on that machine shares one library. To try it without touching your store, set `RAG_STORE_DIR` to a copy of `rag/store_data`.
 
 ## 5. Start the pieces by hand
 
@@ -110,7 +110,7 @@ Every `POST /answers` prints one block in the backend terminal. Example:
   router      scope      in_scope 0.991 | out_of_scope 0.005 | quick_reply 0.004  =>  in_scope (calibrated 0.959)
               feature    product_policy_analysis 0.960 | ibip_screening 0.009 | client_drafting 0.009 | +3 more  =>  product_policy_analysis (calibrated 0.906)
               complexity simple 0.990 | complex 0.011  =>  simple (calibrated 0.913)
-              confidence D=0.933  tau=0.920  [laya-ft-multilingual-a, 41 ms]
+              confidence D=0.933  tau=0.680  [laya-ft-multilingual-a, 41 ms]
   dispatcher  R6 in scope, not sensitive, simple  =>  lightweight (simple_lookup)
   lightweight 75 chars, 5 sources: kb:zurich_salute_p005_c03, ...  [14868 ms]
   verification passed  [0 ms]
@@ -120,6 +120,10 @@ Every `POST /answers` prints one block in the backend terminal. Example:
 The header line has the time, the first 8 characters of the `requestId` and the question (cut at 200 characters). The probabilities are the model's raw ones (top 3 per head); "calibrated" is the top probability after calibration, the input of the confidence D. The dispatcher line names the rule of the table that fired (R1 to R6, in `orchestrator/src/orch/dispatcher.py`). Requests are served one at a time, so blocks never interleave.
 
 `LOG_LEVEL=WARNING make dev` silences the blocks; warnings and errors are prefixed with `!!`. The setup is in `api/logs.py`.
+
+## Tuning tau by hand
+
+`make backend` (or `make dev`) also serves a dev page at `http://localhost:8000/tuner`. It runs the calibration set (300 questions) through the router once, which takes about a minute the first time, then shows where the dispatcher sends the questions for any tau you set, and lets you open a single question to see the head probabilities, D and the rule that fired. "Apply to dispatcher" sets the tau the running backend uses (or tick "apply on every change"); the change is lost on restart. To start with another value: `NAVISIO_TAU=0.7 make backend`. Reference: [orchestrator.md](orchestrator.md), section "Manual tau". The page has no authentication; do not enable it (`NAVISIO_TUNER=1`) on a shared machine.
 
 ## 6. What to expect
 
@@ -150,5 +154,5 @@ python -m pytest -q -m slow orchestrator/tests   # also loads the real checkpoin
 | UI shows "Sign in through the Navisio host..." | Node was started without `NAVISIO_SESSION_COOKIE=dev` and `NAVISIO_DEV_LOGIN=1` (use `make dev`), or you set the cookie by hand and it is missing on `localhost:3000`. |
 | UI shows "The Navisio API is unavailable" | The backend is not running on port 8000, or `NAVISIO_API_BASE` is wrong. |
 | `{"detail":"Not Found"}` in the browser | You opened the API root. Open `:3000` for the app, or `:8000/policies` to test the API. |
-| Citations read "Source unavailable" | The UI resolves a citation only inside the active policy, and retrieval currently searches every seeded policy and ignores `selected_policy`. Narrowing retrieval to the selected policy is the open fix. |
+| Citations read "Source unavailable" | Older builds only. The answer now carries the passage text (`excerpt`) and the UI shows it directly. If you still see it, rebuild the UI (`npm run build`). |
 | Retrieved passages look unrelated | The knowledge base was built with `RAG_EMBEDDER=fake`. Rebuild with the real embedder. |
