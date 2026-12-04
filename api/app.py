@@ -14,11 +14,13 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 import pipeline.run as pipeline
+from api import logs
 from api.mapping import to_ui_answer
 from api.policies import list_policies
 from contracts.common import ContextWindow, Turn
 from rag.kb import KnowledgeBaseMissing
 
+logs.setup()
 log = logging.getLogger("api")
 BUSY_MESSAGE = "Il servizio non è disponibile al momento. Riprova tra poco."
 _lock = threading.Lock()  # the stores and the models assume one request at a time (single process)
@@ -32,7 +34,7 @@ class HistoryItem(BaseModel):
 
 
 class AnswerRequest(BaseModel):
-    policyId: str
+    policyId: str = ""  # the UI no longer picks a policy; "" means search all of them
     edition: str = ""
     conversationId: str = Field(min_length=1)
     requestId: str = Field(min_length=1)
@@ -63,12 +65,25 @@ def policies():
         return JSONResponse({"error": BUSY_MESSAGE}, status_code=503)
 
 
+@app.get("/library")
+def library():
+    return {"documents": []}  # private library: no ingestion behind it yet (docs/integration-plan.md), so it is always empty
+
+
+@app.post("/library")
+def library_upload():
+    return JSONResponse({"error": "Il caricamento dei documenti non è ancora disponibile."}, status_code=501)
+
+
 @app.post("/answers")
 def answers(req: AnswerRequest):
     key = (req.conversationId, req.requestId)
+    logs.request_id.set(req.requestId[:8])
     with _lock:
         if key in _done:
+            log.info("retry of an answered request: returning the stored answer")
             return _done[key]
+        log.info("REQUEST policy=%s history=%d question=%r", req.policyId or "-", len(req.history), req.question[:200])
         context = ContextWindow([Turn(h.role, h.text) for h in req.history], selected_policy=req.policyId, session_id=req.conversationId)
         try:
             body = to_ui_answer(pipeline.run_detailed(req.question, context))

@@ -61,7 +61,24 @@ ln -sf "$SRC/model.safetensors" "$DST/model.safetensors"
 
 Put `export ORCH_MODEL_DIR="$HOME/navisio-models/laya-ft-multilingual-a"` in the terminal that starts the server. To run without the model, set `ORCH_BACKEND=stub`: the router then returns a fixed "simple lookup, confident" decision for every question.
 
-## 4. Start the backend (terminal 1)
+## 4. Start everything with make
+
+From the repository root:
+
+```bash
+make dev     # backend (real router) on :8000 + UI on :3000, Ctrl-C stops both
+make stub    # same, with the stub router: no checkpoint needed
+```
+
+`make dev` stops early if the router weights are missing: run `make model` once (it does step 3). The first `make frontend` also runs `npm ci` and builds the UI. Then open `http://localhost:3000`: there is nothing else to set up. `make help` lists the other targets (`backend`, `frontend`, `install`, `test`).
+
+The UI refuses to call the backend without a credential, because in production the Navisio host signs the user in. Locally there is no host, so `make` starts the UI with `NAVISIO_DEV_LOGIN=1`, which makes the local Node server add the session cookie (`NAVISIO_SESSION_COOKIE=dev`) to each request. This lives only in `ui/navisio-policy-desk/server/local.mjs`; the production code path is unchanged.
+
+The private library is not wired up yet: `GET /library` returns an empty list and `POST /library` answers 501, so file uploads are rejected with a message.
+
+## 5. Start the pieces by hand
+
+Use this to run one part alone or to see the exact commands. Terminal 1, backend:
 
 ```bash
 source .venv/bin/activate
@@ -70,26 +87,30 @@ export ORCH_MODEL_DIR="$HOME/navisio-models/laya-ft-multilingual-a"
 python -m uvicorn api.app:app --port 8000
 ```
 
-`PYTHONPATH` is needed because the router lives in `orchestrator/src` (pytest gets this from `pyproject.toml`, uvicorn does not). Start-up loads the router (about 10 s) and warms the embedder; wait for `Application startup complete`. The terminal stays busy.
+`PYTHONPATH` is needed because the router lives in `orchestrator/src` (pytest gets this from `pyproject.toml`, uvicorn does not). Start-up loads the router (about 10 s) and warms the embedder; wait for `Application startup complete`. Check it: `http://localhost:8000/policies` returns the two policies, `http://localhost:8000/docs` is an interactive page for `POST /answers`. The root answers `{"detail":"Not Found"}` on purpose.
 
-Check it: `http://localhost:8000/policies` returns JSON with the two policies, and `http://localhost:8000/docs` is an interactive page for `POST /answers`. The root `http://localhost:8000/` answers `{"detail":"Not Found"}` on purpose: it serves no page.
-
-## 5. Start the UI (terminal 2)
+Terminal 2, UI:
 
 ```bash
 cd ui/navisio-policy-desk
 npm ci                # first time only
 npm run build         # first time, and after changing files in src/
-NAVISIO_API_BASE=http://localhost:8000 NAVISIO_SESSION_COOKIE=dev npm start
+NAVISIO_API_BASE=http://localhost:8000 NAVISIO_SESSION_COOKIE=dev NAVISIO_DEV_LOGIN=1 npm start
 ```
 
-Open `http://localhost:3000`. In live mode the UI refuses to call the backend without a credential, so on that page open the browser console (Cmd+Option+J in Chrome) and run:
+Without `NAVISIO_DEV_LOGIN=1` you must set the cookie yourself: open the browser console on `http://localhost:3000`, run `document.cookie = "dev=1; path=/"` and reload (the name `dev` must match `NAVISIO_SESSION_COOKIE`). Without `NAVISIO_API_BASE` the UI runs in demo mode with canned answers about a fictional policy (`HP-2048`) and never calls the backend.
 
-```js
-document.cookie = "dev=1; path=/"
-```
+## Backend logs
 
-Reload. The cookie name (`dev`) must match `NAVISIO_SESSION_COOKIE`. Without `NAVISIO_API_BASE` the UI runs in demo mode with canned answers about a fictional policy (`HP-2048`) and never calls the backend.
+Every `POST /answers` prints its path in the backend terminal, one block per step, all tagged with the first 8 characters of the `requestId`:
+
+- `REQUEST`: the question (cut at 200 characters) and the history length.
+- `attachments`, `safety`: outcome and status code.
+- `decision model`: the probabilities of the three heads, raw (as the model returns them) and calibrated, the label chosen for each head, the confidence D and tau.
+- `dispatcher`: the rule of the table that fired (R1 to R6, in `orchestrator/src/orch/dispatcher.py`), the reason and the route.
+- `orchestrator`, then the branch (`quick_reply`, `lightweight`, `agentic`) with the answer length and the sources, then `verification`, then `DONE` with the total time. Each step shows its time in ms.
+
+`LOG_LEVEL=WARNING make dev` silences it, `LOG_LEVEL=DEBUG` is the same as INFO for now. The setup is in `api/logs.py`.
 
 ## 6. What to expect
 
@@ -117,7 +138,7 @@ python -m pytest -q -m slow orchestrator/tests   # also loads the real checkpoin
 | `router weights not found` | `ORCH_MODEL_DIR` is not set or points at a folder without `model.safetensors`. |
 | `sha256 mismatch` | The weights are not `laya-ft-multilingual-a`. |
 | `knowledge base not built` or lightweight returns an error | Run `python -m rag.build_kb`, and check that the server sees the same `RAG_STORE_DIR` and `RAG_EMBEDDER` as the build. |
-| UI shows "Sign in through the Navisio host..." | Node was started without `NAVISIO_SESSION_COOKIE=dev`, or the `dev=1` cookie is not set on `localhost:3000`. |
+| UI shows "Sign in through the Navisio host..." | Node was started without `NAVISIO_SESSION_COOKIE=dev` and `NAVISIO_DEV_LOGIN=1` (use `make dev`), or you set the cookie by hand and it is missing on `localhost:3000`. |
 | UI shows "The Navisio API is unavailable" | The backend is not running on port 8000, or `NAVISIO_API_BASE` is wrong. |
 | `{"detail":"Not Found"}` in the browser | You opened the API root. Open `:3000` for the app, or `:8000/policies` to test the API. |
 | Citations read "Source unavailable" | The UI resolves a citation only inside the active policy, and retrieval currently searches every seeded policy and ignores `selected_policy`. Narrowing retrieval to the selected policy is the open fix. |

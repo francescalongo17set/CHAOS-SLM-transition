@@ -30,3 +30,18 @@ def dispatch_with_confidence(scope_check: str, feature: str, complexity: Optiona
     if route == "agentic":
         return route, "sensitive_feature" if feature in SENSITIVE_FEATURES else "complex_request"
     return route, reasons[route]
+
+
+def rule_text(scope_check: str, feature: str, complexity: Optional[str], confidence: float, tau: Optional[float]) -> str:
+    """The rule of the table that fired, in words, for the logs. Mirrors dispatch() and dispatch_with_confidence()."""
+    if scope_check == "out_of_scope":
+        return "R1 scope_check=out_of_scope -> refuse"
+    if scope_check == "quick_reply":
+        return "R2 scope_check=quick_reply -> quick_reply"
+    if feature in SENSITIVE_FEATURES:
+        return f"R3 feature={feature} is sensitive -> agentic"
+    if complexity == "complex":
+        return "R4 complexity=complex -> agentic"
+    if tau is not None and confidence <= tau:
+        return f"R5 lightweight overridden: confidence {confidence:.4f} <= tau {tau} -> agentic"
+    return "R6 in scope, not sensitive, simple -> lightweight" + (f" (confidence {confidence:.4f} > tau {tau})" if tau is not None else " (no override)")
