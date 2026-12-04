@@ -9,7 +9,8 @@ export function createClient(getAccessToken) {
     return data;
   }
   return {
-    config:()=>request('config'), policies:()=>request('v1/policies'),
+    config:()=>request('config'), library:()=>request('v1/library'),
+    upload:file=>{const body=new FormData();body.append('file',file);return request('v1/library',{method:'POST',body});},
     ask:(payload)=>request('v1/answers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
   };
 }

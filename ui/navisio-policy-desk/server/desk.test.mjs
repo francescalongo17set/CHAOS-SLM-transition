@@ -25,3 +25,19 @@ test('live adapter preserves caller context and rejects malformed backend answer
  const result=await api(req('question',{Authorization:'Bearer test'}),env);assert.equal(result.status,200);assert.equal((await result.json()).verification,'passed');
  mock.mock.mockImplementation(async()=>Response.json({}));assert.equal((await api(req('x',{Authorization:'Bearer test'}),env)).status,502);
 });
+test('question-only retrieval chooses travel or home with a readable chunk',async()=>{
+ for(const [question,id] of [['Delayed baggage allowance?','travel'],['Does gradual leakage qualify?','wording']]){
+   const body={question,history:[],requestId:'r',conversationId:'c'};
+   const result=await api(new Request('http://desk/api/v1/answers',{method:'POST',body:JSON.stringify(body)}));
+   const a=await result.json();assert.equal(result.status,200);assert.equal(a.sources.length,1);assert.equal(a.sources[0].documentId,id);assert.ok(a.sources[0].excerpt);assert.equal(a.trace.at(-1).stage,'Answer returned');
+ }
+});
+test('private retrieval omits unrelated chunks and abstains on a miss',async()=>{
+ const {demoAnswer}=await import('./demo.mjs');
+ const docs=[{id:'one',title:'Schedule',chunks:[{id:'a',excerpt:'Eyeglasses allowance is 35 euros.',heading:'Optical care'},{id:'b',excerpt:'Dental care includes a cleaning.',heading:'Dental'}]}];
+ const matched=demoAnswer({question:'Eyeglasses?',history:[]},docs);assert.deepEqual(matched.sources.map(s=>s.chunkId),['a']);
+ const miss=demoAnswer({question:'Meteorite?',history:[]},docs);assert.deepEqual(miss.sources,[]);
+});
+test('library uploads and reads both require authenticated upstream identity',async()=>{
+ for(const method of ['GET','POST'])assert.equal((await api(new Request('http://desk/api/v1/library',{method}),{NAVISIO_API_BASE:'https://test.invalid'})).status,401);
+});
