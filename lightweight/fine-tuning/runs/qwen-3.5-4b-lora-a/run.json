@@ -1,0 +1,35 @@
+{
+  "run_id": "qwen-3.5-4b-lora-a",
+  "task": "answer writer (Lightweight path): grounded QA over 5 retrieved chunks, JSON output {risposta, fonte, chunk_ids}",
+  "base_model": "unsloth/Qwen3.5-4B",
+  "method": "LoRA on a 4-bit base (Unsloth + TRL SFTTrainer, completion-only loss)",
+  "lora": {"r": 8, "alpha": 16, "dropout": 0, "target_modules": ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]},
+  "training": {
+    "data": "lightweight/fine-tuning/data/train.jsonl (746 rows, rebuilt by common/build_data.py)",
+    "data_sha256": "38b4647bf048d7469a54f66ac50470a600ff05a0f83659e13cc6c2d2cb390ff1",
+    "max_length": 1536, "max_steps": 60, "per_device_batch": 1, "gradient_accumulation": 4,
+    "learning_rate": 1e-4, "warmup_steps": 5, "scheduler": "linear", "optimizer": "adamw_8bit",
+    "weight_decay": 0.01, "seed": 3407,
+    "notebook": "lightweight/fine-tuning/qwen/kaggle_qwen_train.ipynb"
+  },
+  "evaluation": {
+    "split": "test (493 questions, Zurich Impresa only)",
+    "inputs_sha256": "4054c9ecb272b46359be43a5f89a420abcf7de3b3cd10f3e8fa04734f4b06df2",
+    "max_context": 4096, "max_new_tokens": 256, "decoding": "greedy", "thinking": "disabled",
+    "notebook": "lightweight/fine-tuning/qwen/kaggle_qwen_eval_test.ipynb"
+  },
+  "adapter": {
+    "stored_in": "Kaggle Dataset devarion/navisio-final (model_adapters/qwen/), version number not recorded",
+    "adapter_model.safetensors_sha256": "f090d378e19739d9e396b3d6e896082fe298aa856d16c04ea03912372614a851",
+    "adapter_config.json_sha256": "182629db8f5690d79eb3d8d8e599ed6290ce1cf1d9e4c0e69767a83c07a6434e"
+  },
+  "environment": {
+    "gpu": "Kaggle Tesla T4 (no bfloat16: Unsloth runs Qwen3.5 in float32)",
+    "unsloth": "2026.11.4", "transformers": "5.17.0", "torch": "2.11.0+cu130", "peft": "0.21.2",
+    "causal_conv1d": "not installed (PyTorch fallback, slower)"
+  },
+  "open_points": [
+    "training_summary.json (loss 0.31391, 15.39 min) differs from the training notebook output (loss 0.31411, 14.86 min): the notebook is probably a re-run of the same code. To confirm with Arion.",
+    "Test labels are draft (verified: false)."
+  ]
+}

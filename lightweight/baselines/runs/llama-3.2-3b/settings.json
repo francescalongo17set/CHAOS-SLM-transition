@@ -1,0 +1,10 @@
+{
+  "dataset": "Navisio final_v2 / Zurich Impresa",
+  "questions": 493,
+  "model": "unsloth/Llama-3.2-3B-Instruct-bnb-4bit",
+  "adapter": "/kaggle/input/datasets/devarion/navisio-final/model_adapters/llama",
+  "context_length": 4096,
+  "max_new_tokens": 256,
+  "do_sample": false,
+  "training": false
+}

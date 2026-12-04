@@ -19,7 +19,7 @@ Each system has its own folder and one entry point `run(XIn) -> XOut`, typed in 
 | [`data-generation/`](data-generation/) | Specs (`instructions/`) and the data build (`data/`): code, chunks, plan, final datasets, data card |
 | [`orchestrator/baselines/`](orchestrator/baselines/) | Zero-shot baselines for the orchestrator: shared package, Kev and Laya pipelines, run logs and reports |
 | [`orchestrator/fine-tuning/`](orchestrator/fine-tuning/) | Fine-tuning of the best baseline (Kev-0.8B): shared data step, training and calibration code, plans |
-| [`lightweight/`](lightweight/) | RAG + answer writer (retrieval is real, the writer is a stub). `notebooks/` holds the early notebook: prompting Qwen2.5-1.5B-Instruct for grounded QA over policy chunks |
+| [`lightweight/`](lightweight/) | RAG + answer writer. Retrieval is real (through `rag/`); the answer writer is a stub in `src/run.py`. The model to plug in is Qwen3.5-4B LoRA run B (78.9% on the test set): shared data step and scoring (`fine-tuning/common/`), Kaggle notebooks, zero-shot baselines (Qwen, Llama) and run logs |
 | [`rag/`](rag/) | Shared RAG module (parse, chunk, embed, store, retrieve) used by `lightweight` and `agentic`. Build the seeded store with `python -m rag.build_kb`. Plan and deviations: [docs/rag-implementation-plan.md](docs/rag-implementation-plan.md) |
 | [`contracts/`](contracts/) | Typed In/Out of every system, with examples |
 | [`pipeline/`](pipeline/) | The only code that composes systems |
@@ -74,6 +74,26 @@ Test set, 593 rows, one run each (v2):
 - The code and plans are still on dataset v1. Decide whether to rebuild the data step for v2 before running more.
 - Laya and Kev-4B fine-tuning have not started.
 - Start from `plans/HANDOFF.md`.
+
+## 4. Answer writer (`lightweight/`)
+
+- Qwen3.5-4B with a LoRA adapter writes a JSON answer (`risposta`, `fonte`, `chunk_ids`) from the 5 passages retrieved by bge-m3, or `Non indicato nei documenti.`.
+- Run B trained on 753 rows of the v2 train split, evaluated once on the 493 test questions (Zurich Impresa). Llama-3.2-3B is kept as a zero-shot benchmark only.
+
+| test, 493 questions | Llama-3.2-3B zero-shot | Qwen3.5-4B zero-shot | Qwen3.5-4B + LoRA run A | **Qwen3.5-4B + LoRA run B** |
+|---|---|---|---|---|
+| accuracy (automatic estimate) | 16.6% | 67.1% | 74.4% | **78.9%** |
+| right fact in the answer (of 396) | 145 | 284 | 287 | **304** |
+| mean latency per answer (T4) | 6.7 s | 7.5 s | 5.9 s | **5.0 s** |
+| valid JSON | 250 | 458 | 489 | **493** |
+| correct abstention (of 97) | 2 | 83 | 90 | **93** |
+| answer with aligned citation (of 396) | 108 | 306 | 349 | **361** |
+
+- Run B (5 retrieved chunks in the training prompt, 3 epochs, best epoch kept) is the chosen answer writer. It beats zero-shot Qwen and run A on accuracy (paired McNemar p < 0.001 and p = 0.001) and, unlike run A, also finds the right fact more often.
+- The weak spot is multi-fact questions where retrieval misses part of the evidence: the next step is in retrieval, not training.
+- The data step is rebuilt in code and checked byte for byte against the files used on Kaggle; every summary is recomputed from the committed predictions by `pytest`.
+- `lightweight/src/run.py`: retrieval is wired in (`rag/`, same chunks as the data build, checked by `rag/tests/test_parity.py`); the answer writer is still a stub, run B is not plugged in yet.
+- Start from [`lightweight/README.md`](lightweight/README.md).
 
 ## Working rules
 

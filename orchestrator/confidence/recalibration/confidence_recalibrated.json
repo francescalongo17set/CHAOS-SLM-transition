@@ -1,0 +1,48 @@
+{
+ "status": "PROPOSAL from the calibration set. Not frozen: compare with the frozen config and decide as a team.",
+ "tolerance": 0.1,
+ "bound": "Wilson and Clopper-Pearson 95% upper bound, both within tolerance",
+ "temperatures": {
+  "scope_check": 6.7782,
+  "feature_classification": 5.9436,
+  "complexity_estimation": 8.8083
+ },
+ "logged_temperature": 5.0,
+ "formula": "D_wgeo",
+ "weights": {
+  "scope_check": 6,
+  "feature_classification": 1,
+  "complexity_estimation": 6
+ },
+ "tau_D": {
+  "certifiable": true,
+  "tau": 0.9372,
+  "sent": 75,
+  "unsafe": 2,
+  "coverage_of_sent_set": 0.412,
+  "wilson_ub": 0.0921,
+  "cp_ub": 0.093,
+  "nested": {
+   "sent": 35,
+   "unsafe": 7,
+   "rate": 0.2,
+   "folds_without_tau": 1
+  }
+ },
+ "baseline": {
+  "formula": "A_min",
+  "certifiable": true,
+  "tau": 0.9011,
+  "sent": 87,
+  "unsafe": 3,
+  "coverage_of_sent_set": 0.478,
+  "wilson_ub": 0.0965,
+  "cp_ub": 0.0975,
+  "nested": {
+   "sent": 22,
+   "unsafe": 9,
+   "rate": 0.4091,
+   "folds_without_tau": 3
+  }
+ }
+}

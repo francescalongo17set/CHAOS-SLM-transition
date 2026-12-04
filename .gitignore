@@ -38,8 +38,12 @@ wandb/
 runs/
 !orchestrator/baselines/runs/
 !orchestrator/fine-tuning/runs/
+!lightweight/baselines/runs/
+!lightweight/fine-tuning/runs/
 orchestrator/fine-tuning/data/*
 !orchestrator/fine-tuning/data/manifest.json
+lightweight/fine-tuning/data/*
+!lightweight/fine-tuning/data/manifest.json
 
 outputs/
 checkpoints/
@@ -63,6 +67,14 @@ data-generation/data/index/*.npy
 orchestrator/baselines/dist/
 
 orchestrator/fine-tuning/dist/
+
+# Lightweight: adapter weights live on Kaggle (sha256 in runs/*/run.json)
+lightweight/fine-tuning/model_adapters/
+
+# Lightweight: Kaggle bundle (qwen/make_bundle.py) and local smoke runs
+lightweight/fine-tuning/dist/
+lightweight/fine-tuning/runs-local/
+
 orchestrator/confidence/dist/
 orchestrator/confidence/oof_runs/fold-*/data/
 
