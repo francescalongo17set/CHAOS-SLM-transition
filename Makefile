@@ -10,7 +10,7 @@ export PYTHONPATH := .:orchestrator/src
 help:
 	@echo "make dev           backend (real router) + UI, Ctrl-C stops both"
 	@echo "make stub          same, but with the stub router (no model needed)"
-	@echo "make backend       only the API on :8000   (backend-stub: stub router)"
+	@echo "make backend       only the API on :8000   (backend-stub: stub router); tau tuner at /tuner"
 	@echo "make frontend      only the UI on :3000 (builds first)"
 	@echo "make model         one-off: copy the router checkpoint to $(MODEL)"
 	@echo "make install       npm ci for the UI"
@@ -24,10 +24,10 @@ stub:
 	@$(MAKE) -j2 backend-stub frontend
 
 backend:
-	ORCH_MODEL_DIR="$(MODEL)" $(PY) -m uvicorn api.app:app --port 8000
+	NAVISIO_TUNER=1 ORCH_MODEL_DIR="$(MODEL)" $(PY) -m uvicorn api.app:app --port 8000
 
 backend-stub:
-	ORCH_BACKEND=stub $(PY) -m uvicorn api.app:app --port 8000
+	NAVISIO_TUNER=1 ORCH_BACKEND=stub $(PY) -m uvicorn api.app:app --port 8000
 
 frontend:
 	@test -d ui/navisio-policy-desk/node_modules || $(MAKE) install

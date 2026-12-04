@@ -15,6 +15,6 @@ def list_policies() -> list[dict]:
     for doc_id, cs in sorted(docs.items()):
         title = TITLES.get(doc_id, doc_id.replace("_", " ").title())
         sections = [{"id": c.chunk_id, "title": c.section_path or f"Pagina {c.page}", "text": c.text} for c in cs]
-        out.append({"id": doc_id, "title": title, "edition": "Set informativo",
+        out.append({"id": doc_id, "title": title, "edition": "Set informativo", "pages": max(c.page for c in cs),
                     "documents": [{"id": doc_id, "title": title, "page": cs[0].page, "sections": sections}]})
     return out

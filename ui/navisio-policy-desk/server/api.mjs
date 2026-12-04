@@ -1,13 +1,23 @@
 import {demoAnswer,policy,validateAnswer} from './demo.mjs';
 export {validateAnswer} from './demo.mjs';
 function json(value,status=200){return Response.json(value,{status,headers:{'Cache-Control':'no-store'}});}
+// The backend scopes the private library to this id: a hash of the session cookie or bearer token (never the credential itself).
+async function userId(request,env){
+  const name=env.NAVISIO_SESSION_COOKIE;
+  const cookie=name&&(request.headers.get('cookie')||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='));
+  const credential=cookie||request.headers.get('authorization');
+  if(!credential)return '';
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(credential));
+  return [...new Uint8Array(digest)].slice(0,12).map(b=>b.toString(16).padStart(2,'0')).join('');
+}
 export async function api(request, env={}){
   const path=new URL(request.url).pathname;
   const live=Boolean(env.NAVISIO_API_BASE);
   if(path==='/api/config' && request.method==='GET')return json({mode:live?'live':'demo'});
   const get=path==='/api/v1/policies'&&request.method==='GET';
   const ask=path==='/api/v1/answers'&&request.method==='POST';
-  const library=path==='/api/v1/library'&&['GET','POST'].includes(request.method);
+  const remove=/^\/api\/v1\/library\/[\w.-]+$/.test(path)&&request.method==='DELETE';
+  const library=(path==='/api/v1/library'&&['GET','POST'].includes(request.method))||remove;
   if(!get&&!ask&&!library)return json({error:'Unknown endpoint'},404);
   let body;
   if(ask){
@@ -24,16 +34,23 @@ export async function api(request, env={}){
       if(cookie)headers.set('Cookie',cookie);
     }
     if(!headers.has('Authorization')&&!headers.has('Cookie'))return json({error:'Sign in through the Navisio host to access this workspace.'},401);
+    const user=await userId(request,env);
+    if(user)headers.set('X-User-Id',user);  // set here, never taken from the caller
     if(ask){headers.set('Content-Type','application/json');headers.set('Idempotency-Key',body.requestId);}
     let upload;
     if(library&&request.method==='POST'){
       try{upload=await request.formData();}catch{return json({error:'Expected a file upload.'},400);}
       const file=upload.get('file');
-      if(!file||!file.size||file.size>10*1024*1024)return json({error:'Choose a file up to 10 MB.'},400);
+      if(!file||!file.size||file.size>10*1024*1024)return json({error:'Choose a PDF up to 10 MB.'},400);
+      if(!/\.pdf$/i.test(file.name||''))return json({error:'Only PDF files are accepted.'},415);
     }
     try{
       const upstream=await fetch(env.NAVISIO_API_BASE.replace(/\/$/,'')+path.replace('/api/v1',''),{method:request.method,headers,body:ask?JSON.stringify(body):upload,redirect:'error',signal:AbortSignal.timeout(45000)});
-      if(!upstream.ok)return json({error:upstream.status===403?'Access denied.':'Navisio API request failed.'},upstream.status);
+      if(!upstream.ok){
+        // Library errors are written for the broker (Italian, already safe to show); everything else stays generic.
+        const detail=library&&[404,413,415,422].includes(upstream.status)?(await upstream.json().catch(()=>({}))).error:'';
+        return json({error:detail||(upstream.status===403?'Access denied.':'Navisio API request failed.')},upstream.status);
+      }
       const data=await upstream.json();
       if(ask&&!validateAnswer(data))return json({error:'Unsupported answer format from the backend.'},502);
       return json(data);

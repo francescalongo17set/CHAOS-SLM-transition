@@ -7,11 +7,38 @@ Input: the probabilities `predict()` returned for each head, {head: {label: prob
 Convention: confidence > tau -> a lightweight prediction stays lightweight; <= tau -> agentic."""
 import json
 import math
+import os
 from pathlib import Path
 
 CONFIG = json.loads((Path(__file__).with_name("confidence.json")).read_text(encoding="utf-8"))
 HEADS = ("scope_check", "feature_classification", "complexity_estimation")
-TAU = CONFIG["tau_D"]["tau"]
+
+
+def _initial_tau() -> float:
+    """tau at start-up: env NAVISIO_TAU when set, otherwise confidence.json (tau_D.tau)."""
+    raw = os.environ.get("NAVISIO_TAU")
+    if raw is None or not raw.strip():
+        return CONFIG["tau_D"]["tau"]
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError(f"NAVISIO_TAU must be a number in [0, 1], got {raw!r}") from None
+    if not 0 <= value <= 1:
+        raise ValueError(f"NAVISIO_TAU must be in [0, 1], got {raw!r}")
+    return value
+
+
+DEFAULT_TAU = _initial_tau()
+TAU = DEFAULT_TAU  # the value the dispatcher uses when OrchestratorIn.tau is None; set_tau() changes it while the process runs
+
+
+def set_tau(value: float) -> float:
+    """Live change of the serving tau (the tau tuner calls this). 0 switches the override off. Lost on restart."""
+    global TAU
+    if not 0 <= value <= 1:
+        raise ValueError("tau must be in [0, 1]")
+    TAU = float(value)
+    return TAU
 
 
 def _ln(x: float) -> float:

@@ -8,7 +8,7 @@ Step-by-step setup is in [running-locally.md](running-locally.md). This page is 
 |---|---|
 | `make dev` | Backend (real router) on :8000 and UI on :3000. Ctrl-C stops both. Stops early if the router weights are missing. |
 | `make stub` | Same with `ORCH_BACKEND=stub` (every question routes to lightweight; no checkpoint needed). |
-| `make backend`, `make backend-stub` | Only the API. |
+| `make backend`, `make backend-stub` | Only the API. They set `NAVISIO_TUNER=1`, so the tau tuner is served at `/tuner`. |
 | `make frontend` | Only the UI: `npm ci` if `node_modules` is missing, `npm run build`, then start with `NAVISIO_API_BASE=http://localhost:8000 NAVISIO_SESSION_COOKIE=dev NAVISIO_DEV_LOGIN=1`. |
 | `make model` | One-off: copy the router checkpoint to `~/navisio-models/laya-ft-multilingual-a` (symlink for the 644 MB weights). `MODEL=...` overrides the folder. |
 | `make install` | `npm ci` in the UI. |
@@ -22,8 +22,10 @@ The Makefile uses `.venv/bin/python` and exports `PYTHONPATH=.:orchestrator/src`
 |---|---|---|
 | `ORCH_BACKEND` | `orch/model.py` | `laya` (default) or `stub` |
 | `ORCH_MODEL_DIR` | `orch/model.py` | Checkpoint folder (default: the local training run) |
+| `NAVISIO_TAU` | `orch/confidence.py` | tau at start-up, a number in [0, 1] (`0` = confidence override off). Unset = `confidence.json` (0.68) |
+| `NAVISIO_TUNER` | `api/app.py` | `1` = serve the tau tuner (`/tuner`, `/tuner/*`), which can also change tau live. No authentication: dev only |
 | `RAG_EMBEDDER` | `rag/embedding` | `bge` (default) or `fake` |
-| `RAG_STORE_DIR` | `rag/config.py`, `rag/kb.py` | Store folder (default `rag/store_data`) |
+| `RAG_STORE_DIR` | `rag/config.py`, `rag/kb.py` | Store folder (default `rag/store_data`). `base/` holds the seeded policies; `attachments/` holds every user's private library (PDF passages and vectors, no original files). Back it up and delete it with the same care as user data. |
 | `LOG_LEVEL` | `api/logs.py` | `INFO` (default), `WARNING` silences request blocks |
 | `PYTHONPATH` | uvicorn | Must contain `.` and `orchestrator/src` |
 | `NAVISIO_API_BASE` | UI proxy | Backend URL; unset = demo mode |
@@ -32,7 +34,7 @@ The Makefile uses `.venv/bin/python` and exports `PYTHONPATH=.:orchestrator/src`
 | `PORT` | `server/local.mjs` | UI port (default 3000) |
 | `USE_TF=0` | set by `orch/model.py` if unset | `laya` imports can hang with TensorFlow installed |
 
-There is no variable for tau, the weights, k, or the answer-writer backend (all constants in code or `confidence.json`).
+There is no variable for the confidence weights, k, or the answer-writer backend (constants in code or `confidence.json`). tau can be changed live from the tuner (not persisted).
 
 ## Backend logs
 

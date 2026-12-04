@@ -12,7 +12,7 @@ Navisio is an assistant for Italian insurance brokers. A broker asks a question 
 |---|---|---|
 | Router (fine-tuned Laya) + confidence + dispatcher | **Real**, confidence and tau are **provisional** | [orchestrator.md](orchestrator.md) |
 | Retrieval (RAG): parse, chunk, embed, store, search | **Real** | [retrieval-and-knowledge-base.md](retrieval-and-knowledge-base.md) |
-| HTTP API (FastAPI) and the broker UI (React + Node proxy) | **Real**; library and attachments are stubs | [api-and-ui.md](api-and-ui.md) |
+| HTTP API (FastAPI) and the broker UI (React + Node proxy) | **Real**, including the private library (upload, list, delete) and the public library | [api-and-ui.md](api-and-ui.md) |
 | Answer writer (the model that writes the lightweight answer) | **Stub**: returns a placeholder text | [known-issues.md](known-issues.md) |
 | Quick reply, agentic | **Stubs**: placeholder text shown to the broker | [known-issues.md](known-issues.md) |
 | Safety, anonymisation | **Stubs**: nothing is filtered | [known-issues.md](known-issues.md) |
@@ -49,7 +49,7 @@ So today the system routes every question correctly (as far as the router is acc
 | Head | One of the router's three questions: `scope_check`, `feature_classification`, `complexity_estimation`. |
 | Dispatcher | Deterministic rule table that turns the three head labels (and the confidence) into a route. |
 | Confidence (D) | One number in [0, 1] summarising how sure the router is. A weighted geometric mean of the calibrated top probabilities of the three heads. |
-| tau | Threshold on the confidence. A `lightweight` prediction with confidence at or below tau is sent to `agentic` instead. Currently 0.9205, provisional. |
+| tau | Threshold on the confidence. A `lightweight` prediction with confidence at or below tau is sent to `agentic` instead. Currently 0.68 (hand-tuned), provisional. |
 | Unsafe (confidence work) | The router sends a row to lightweight but the gold route is not lightweight. |
 | Lightweight | RAG plus a small answer-writer model, for single-lookup questions. |
 | Agentic | Multi-step path for complex, sensitive or low-confidence questions. Empty today. |
