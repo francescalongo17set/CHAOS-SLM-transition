@@ -13,7 +13,7 @@ Navisio is an assistant for Italian insurance brokers. A broker asks a question 
 | Router (fine-tuned Laya) + confidence + dispatcher | **Real**, confidence and tau are **provisional** | [orchestrator.md](orchestrator.md) |
 | Retrieval (RAG): parse, chunk, embed, store, search | **Real** | [retrieval-and-knowledge-base.md](retrieval-and-knowledge-base.md) |
 | HTTP API (FastAPI) and the broker UI (React + Node proxy) | **Real**, including the private library (upload, list, delete) and the public library | [api-and-ui.md](api-and-ui.md) |
-| Answer writer (the model that writes the lightweight answer) | **Stub**: returns a placeholder text | [known-issues.md](known-issues.md) |
+| Answer writer (the model that writes the lightweight answer) | **Model trained, not wired**: Qwen3.5-4B + LoRA (run B, 78.9% on test); `lightweight/src/run.py` still returns a placeholder text | [lightweight/README.md](../lightweight/README.md), [known-issues.md](known-issues.md) |
 | Quick reply, agentic | **Stubs**: placeholder text shown to the broker | [known-issues.md](known-issues.md) |
 | Safety, anonymisation | **Stubs**: nothing is filtered | [known-issues.md](known-issues.md) |
 | Verification | **Stub**: every answer "passes" | [known-issues.md](known-issues.md) |

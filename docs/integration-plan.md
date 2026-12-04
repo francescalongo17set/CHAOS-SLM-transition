@@ -9,7 +9,7 @@ Audit of `main` at `3414be8` (3 Dec 2026), updated after the work on `feature/or
 ## Decisions taken (owner, 3 Dec 2026)
 
 - The router is the fine-tuned **Laya**. Confidence and dispatcher are separate modules from the model serving.
-- **Safety, quick reply, refuse, agentic stay stubbed** for now. The answer writer (lightweight) is next.
+- **Safety, quick reply, refuse, agentic stay stubbed** for now. The answer writer (lightweight) is next: the model is now fine-tuned (Qwen3.5-4B LoRA, run B, see `lightweight/README.md`); wiring it into `lightweight/src/run.py` is still to do.
 - Fixed messages are in Italian.
 - The Laya checkpoint stays local for now; uploading it to Hugging Face comes later.
 
@@ -21,7 +21,7 @@ Audit of `main` at `3414be8` (3 Dec 2026), updated after the work on `feature/or
 | API | **Done on this branch**: `GET /policies`, `POST /answers`, retries, error handling | `api/` |
 | Orchestrator | **Done on this branch**: Laya served in process, confidence D (provisional), v2 dispatcher with the tau override | `orchestrator/src/orch/` |
 | RAG | Real. Real knowledge base built and checked (hit@5 98.7% on the QA train+validation sets, optimistic, see the RAG plan) | `rag/` |
-| Lightweight | Real retrieval, writer and stage-2 `decide` are stubs | `lightweight/src/run.py` |
+| Lightweight | Real retrieval; writer and stage-2 `decide` are stubs in `run.py`. The writer model exists (run B, 78.9% test accuracy vs 67.1% zero-shot) but is not wired | `lightweight/src/run.py`, `lightweight/fine-tuning/` |
 | Safety | Stub (question and chunks) | `safety/`; real work on unmerged `origin/feat/safety-check` |
 | Quick reply, agentic, verification | Stubs | |
 
@@ -47,7 +47,7 @@ Audit of `main` at `3414be8` (3 Dec 2026), updated after the work on `feature/or
 
 ## Next steps
 
-1. **Answer writer (lightweight).** A writer module with a swappable backend that speaks the OpenAI chat protocol: a stub for tests, the HF router (`Qwen/Qwen3.5-9B` is served there; the 4B and the LoRA adapter are not), later a GPU server running the fine-tuned Qwen 4B (a Kaggle notebook behind a tunnel, or a paid HF Inference Endpoint). Needs the prompt format from the Kaggle evaluation package (`eval_inputs.jsonl`). Do not send real broker questions to a third-party API while anonymisation and safety are stubs. API results are a plumbing baseline, not SLM results.
+1. **Answer writer (lightweight).** A writer module with a swappable backend that speaks the OpenAI chat protocol: a stub for tests, the HF router (`Qwen/Qwen3.5-9B` is served there; the 4B and the LoRA adapter are not), later a GPU server running the fine-tuned Qwen 4B (a Kaggle notebook behind a tunnel, or a paid HF Inference Endpoint). Use the prompt in `lightweight/fine-tuning/common/prompt.py` (the one the adapter was trained with). The adapter is on Kaggle (`francescalongo17set/qwen-lora-b-adapter`, steps in `lightweight/README.md`); it is not in git. Do not send real broker questions to a third-party API while anonymisation and safety are stubs. API results are a plumbing baseline, not SLM results.
 2. **`selected_policy` narrowing** (issue 1) and the citation display (issue 2).
 3. **Quick reply** (Italian templates), interim **agentic**, **verification v1** (figures in the answer must appear in the sources).
 4. **Safety**: merge after the fixes in issue 7.
