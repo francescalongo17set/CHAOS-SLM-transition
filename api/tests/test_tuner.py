@@ -7,7 +7,7 @@ from api import tuner
 
 
 def make_client():
-    app = FastAPI()
+    app = FastAPI(telemetry={"tracing": False, "metrics": False, "logs": False})  # same as api/app.py: see the note there
     app.include_router(tuner.make_router(threading.Lock()))
     return TestClient(app)
 
