@@ -74,3 +74,9 @@ lightweight/fine-tuning/model_adapters/
 # Lightweight: Kaggle bundle (qwen/make_bundle.py) and local smoke runs
 lightweight/fine-tuning/dist/
 lightweight/fine-tuning/runs-local/
+
+orchestrator/confidence/dist/
+orchestrator/confidence/oof_runs/fold-*/data/
+
+# RAG knowledge base built by `python -m rag.build_kb` (vectors and chunks of the seeded policies and attachments)
+rag/store_data/

@@ -1,0 +1,40 @@
+{
+ "fold": 2,
+ "recipe": "laya-ft-multilingual-a, epoch fixed at 4, development = calibration part",
+ "grouping_keys": [
+  "family"
+ ],
+ "folds_seed": 0,
+ "counts": {
+  "train": 1711,
+  "calibration": 188,
+  "development": 188,
+  "heldout": 491,
+  "route_counts": {
+   "train": {
+    "agentic": 720,
+    "lightweight": 557,
+    "quick_reply": 156,
+    "refuse": 278
+   },
+   "calibration": {
+    "agentic": 70,
+    "lightweight": 74,
+    "quick_reply": 15,
+    "refuse": 29
+   },
+   "development": {
+    "agentic": 70,
+    "lightweight": 74,
+    "quick_reply": 15,
+    "refuse": 29
+   },
+   "heldout": {
+    "agentic": 187,
+    "lightweight": 185,
+    "quick_reply": 43,
+    "refuse": 76
+   }
+  }
+ }
+}

@@ -8,13 +8,13 @@ The Lightweight path answers single-lookup questions. It retrieves 5 passages fr
 
 When the passages do not contain the answer, the expected output is `{"risposta": "Non indicato nei documenti.", "fonte": null, "chunk_ids": []}`.
 
-**Status (4 Dec 2026):** run B is the chosen answer writer: 78.9% accuracy on the 493 test questions, against 74.4% for run A and 67.1% for zero-shot Qwen, and the fastest (5.0 s per answer). The data step is rebuilt in code and checked against the files used on Kaggle. `src/run.py` (the pipeline entry point) is still a stub: retrieval and model loading are not wired in yet.
+**Status (4 Dec 2026):** run B is the chosen answer writer: 78.9% accuracy on the 493 test questions, against 74.4% for run A and 67.1% for zero-shot Qwen, and the fastest (5.0 s per answer). The data step is rebuilt in code and checked against the files used on Kaggle. `src/run.py` (the pipeline entry point) already calls the shared retrieval (`rag/`, whose chunks match the data build); the answer writer there is still a stub, run B is not plugged in yet.
 
 ## Layout
 
 ```
 lightweight/
-  src/run.py                       # pipeline entry point (stub)
+  src/run.py                       # pipeline entry point: real retrieval (rag/), writer still a stub
   baselines/                       # zero-shot models, no training
     llama/kaggle_llama_baseline.ipynb
     runs/qwen-3.5-4b/              # Qwen zero-shot on test

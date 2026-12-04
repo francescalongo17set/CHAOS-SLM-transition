@@ -1,0 +1,19 @@
+{
+  "in": {
+    "chunks": [
+      {
+        "chunk_id": "doc1_p001_c00",
+        "doc_id": "doc1",
+        "page": 1,
+        "section_path": "Condizioni",
+        "text": "Il preavviso minimo e di 2 giorni lavorativi.",
+        "metadata": {"owner": "SESSION_1"}
+      }
+    ]
+  },
+  "out": {
+    "results": [
+      {"chunk_id": "doc1_p001_c00", "safe": true, "status_code": "OK"}
+    ]
+  }
+}
