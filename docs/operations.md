@@ -1,0 +1,63 @@
+# Operations: commands, configuration, logs, tests, CI
+
+Step-by-step setup is in [running-locally.md](running-locally.md). This page is the reference.
+
+## Make targets (repository root)
+
+| Command | What it does |
+|---|---|
+| `make dev` | Backend (real router) on :8000 and UI on :3000. Ctrl-C stops both. Stops early if the router weights are missing. |
+| `make stub` | Same with `ORCH_BACKEND=stub` (every question routes to lightweight; no checkpoint needed). |
+| `make backend`, `make backend-stub` | Only the API. |
+| `make frontend` | Only the UI: `npm ci` if `node_modules` is missing, `npm run build`, then start with `NAVISIO_API_BASE=http://localhost:8000 NAVISIO_SESSION_COOKIE=dev NAVISIO_DEV_LOGIN=1`. |
+| `make model` | One-off: copy the router checkpoint to `~/navisio-models/laya-ft-multilingual-a` (symlink for the 644 MB weights). `MODEL=...` overrides the folder. |
+| `make install` | `npm ci` in the UI. |
+| `make test` | `pytest -q api` and the UI tests. (The full Python suite is plain `pytest -q`.) |
+
+The Makefile uses `.venv/bin/python` and exports `PYTHONPATH=.:orchestrator/src`.
+
+## Environment variables
+
+| Variable | Used by | Meaning |
+|---|---|---|
+| `ORCH_BACKEND` | `orch/model.py` | `laya` (default) or `stub` |
+| `ORCH_MODEL_DIR` | `orch/model.py` | Checkpoint folder (default: the local training run) |
+| `RAG_EMBEDDER` | `rag/embedding` | `bge` (default) or `fake` |
+| `RAG_STORE_DIR` | `rag/config.py`, `rag/kb.py` | Store folder (default `rag/store_data`) |
+| `LOG_LEVEL` | `api/logs.py` | `INFO` (default), `WARNING` silences request blocks |
+| `PYTHONPATH` | uvicorn | Must contain `.` and `orchestrator/src` |
+| `NAVISIO_API_BASE` | UI proxy | Backend URL; unset = demo mode |
+| `NAVISIO_SESSION_COOKIE` | UI proxy | Name of the session cookie forwarded to the backend |
+| `NAVISIO_DEV_LOGIN` | `server/local.mjs` | `1` = add the dev cookie automatically (local development only) |
+| `PORT` | `server/local.mjs` | UI port (default 3000) |
+| `USE_TF=0` | set by `orch/model.py` if unset | `laya` imports can hang with TensorFlow installed |
+
+There is no variable for tau, the weights, k, or the answer-writer backend (all constants in code or `confidence.json`).
+
+## Backend logs
+
+One block per `POST /answers`, printed to the backend terminal (format and a full example: [running-locally.md](running-locally.md)). Per request: the question (first 200 characters), safety result, the router's probabilities per head (raw top 3 and the calibrated top), the confidence D and tau, the dispatcher rule (R1 to R6, see [orchestrator.md](orchestrator.md)) and the route with its reason, the branch result (answer length, sources) with its time, verification, and the total time. Warnings and errors are prefixed with `!!` and include tracebacks (`log.exception`). Loggers: `api`, `pipeline`, `orch` (set up in `api/logs.py`). The `rag` logger writes the stage-2 retrieval trace at INFO but has no handler, so that trace is **not printed** today (add `"rag"` to the list in `api/logs.py` to see it).
+
+Limits: logs go to stdout only, nothing is stored, and the **question text is logged in clear**. There is no prediction log for recalibration.
+
+## Tests
+
+| Where | Run | What |
+|---|---|---|
+| `pipeline/tests`, `rag/tests`, `orchestrator/tests`, `api/tests` | `pytest -q` from the root | 78 tests, with the stub router and the fake embedder, no model needed. `pyproject.toml` sets `pythonpath` and deselects `slow`. |
+| `-m slow` | `pytest -m slow` | 6 tests: the real router and embedder, the chunker parity check against the data build (needs the PDFs). |
+| `ui/navisio-policy-desk` | `npm test` | 6 Node tests for the proxy |
+| `orchestrator/baselines`, `orchestrator/fine-tuning`, `orchestrator/confidence` | their own folders | Own environments; not run by the root `pytest` |
+
+The architecture test (`pipeline/tests/test_pipeline.py`) fails if a system imports another system or `pipeline/`.
+
+## CI (`.github/workflows/tests.yml`)
+
+On every push and pull request: Python 3.11, `pip install pytest numpy pymupdf fastapi httpx`, `pytest -q`. It does **not** run: the UI tests, the UI build, the slow tests, the experiment folders, or anything with the real model or the real knowledge base. A broken UI or a regression visible only with the real router passes CI.
+
+## Repository hygiene
+
+- Weights, the PDFs and the knowledge base are not in git; a new machine needs the checkpoint (Hugging Face upload planned), the PDFs and `python -m rag.build_kb`.
+- `ui/navisio-policy-desk/dist/` is committed (generated). Rebuild before committing UI changes.
+- Branches: feature branches merge into `main` through pull requests (`feature/...`). Old experiment branches remain on origin (`orchestrator-jev` and `safety-check` are superseded by `feat/safety-check`, which is unmerged).
+- User-facing fixed messages (refusal, service unavailable, upload not available) are Italian; the UI's own labels are English.

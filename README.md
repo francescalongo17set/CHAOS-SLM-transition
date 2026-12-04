@@ -6,7 +6,7 @@ Small language models (SLMs) for an Italian insurance assistant. The repo covers
 2. **Orchestrator**: a model that reads a user request and decides how to handle it (the router).
 3. **Answer writer**: a model that answers questions from retrieved policy text (QA).
 
-Last updated: 3 Dec 2026.
+Last updated: 4 Dec 2026. Documentation index: [docs/README.md](docs/README.md).
 
 ## Pipeline
 

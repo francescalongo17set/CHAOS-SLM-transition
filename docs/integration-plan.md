@@ -1,5 +1,7 @@
 # Integration plan: connecting the parts
 
+> **History.** This page records the decisions of 3 Dec 2026 and the contract changes. The current state is in [architecture.md](architecture.md) and the live list of problems and next steps is in [known-issues.md](known-issues.md); where they disagree, those win.
+
 Audit of `main` at `3414be8` (3 Dec 2026), updated after the work on `feature/orchestrator-serving`. How to run the stack: [running-locally.md](running-locally.md).
 
 ## Decisions taken (owner, 3 Dec 2026)

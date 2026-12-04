@@ -1,8 +1,10 @@
 # Who works where
 
+Start at [README.md](README.md) (index) and [architecture.md](architecture.md). This page is the per-system brief.
+
 Find your part below. It tells you which folder is yours, what you receive and what you must give back.
 
-> State on 3 Dec 2026: the **orchestrator** (Laya router, confidence, dispatcher) and the **RAG retrieval** are real. Safety, quick reply, the answer writer, agentic and verification are placeholders: nothing is filtered, answered or checked for real yet. An HTTP API in `api/` lets the UI talk to the pipeline.
+> State on 4 Dec 2026 (details and weaknesses: [known-issues.md](known-issues.md)): the **orchestrator** (Laya router, confidence, dispatcher) and the **RAG retrieval** are real. Safety, quick reply, the answer writer, agentic and verification are placeholders: nothing is filtered, answered or checked for real yet. An HTTP API in `api/` lets the UI talk to the pipeline.
 
 ## How a question travels
 
