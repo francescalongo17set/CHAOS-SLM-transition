@@ -7,5 +7,6 @@ const js=result.outputFiles.find(f=>f.path.endsWith('.js')).text;
 const css=result.outputFiles.find(f=>f.path.endsWith('.css')).text;
 const html='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Policy Desk | Navisio</title><link rel="stylesheet" href="/desk.css"><div id="root"></div><script src="/desk.js" defer></script></html>';
 const files={'/':['text/html',html],'/desk.js':['application/javascript',js],'/desk.css':['text/css',css]};
-const worker=(await readFile('server/api.mjs','utf8'))+'\nconst assets='+JSON.stringify(files)+';\nexport default {async fetch(request,env){const path=new URL(request.url).pathname;if(path.startsWith("/api/"))return api(request,env);const asset=Object.hasOwn(assets,path)&&assets[path];return asset?new Response(asset[1],{headers:{"Content-Type":asset[0]+"; charset=utf-8"}}):new Response("Not found",{status:404});}};';
-await writeFile('dist/server/index.js',worker);
+files['/pdf.worker.mjs']=['application/javascript',await readFile('node_modules/pdfjs-dist/build/pdf.worker.min.mjs','utf8')];
+const backend=(await build({entryPoints:['server/api.mjs'],bundle:true,format:'esm',write:false})).outputFiles[0].text+'\nconst assets='+JSON.stringify(files)+';\nexport default {async fetch(request,env){const path=new URL(request.url).pathname;if(path.startsWith("/api/"))return api(request,env);const asset=Object.hasOwn(assets,path)&&assets[path];return asset?new Response(asset[1],{headers:{"Content-Type":asset[0]+"; charset=utf-8"}}):new Response("Not found",{status:404});}};';
+await writeFile('dist/server/index.js',backend);
