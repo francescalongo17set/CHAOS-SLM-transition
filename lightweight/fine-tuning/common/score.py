@@ -24,6 +24,7 @@ sys.path.insert(0, str(HERE))
 
 from build_data import QA_DIR, build_eval_record, read_jsonl  # noqa: E402
 from evaluate import assess, summarize  # noqa: E402
+from neighbors import load_corpus  # noqa: E402
 
 METRIC_KEYS = ("valid_json", "predicted_absent", "correct_abstention",
                "exact_answer_match", "valid_chunk_ids", "citation_aligned")
@@ -38,11 +39,15 @@ def rescore(predictions: list[dict]) -> list[dict]:
             break
     else:
         raise AssertionError("predictions match neither the test nor the validation questions")
+    corpus = load_corpus() if any("evidence_chunk_ids" in p for p in predictions) else None
     rescored = []
     for p in predictions:
         row = dict(p)
+        item = items[row["qa_id"]]
+        if "evidence_chunk_ids" in row:   # neighbour experiment: the evidence actually shown
+            item = dict(item, evidence_record=[corpus["chunks"][c] for c in row["evidence_chunk_ids"]])
         if row.get("status") == "ok":
-            fresh = assess(row["generated_answer"], items[row["qa_id"]])
+            fresh = assess(row["generated_answer"], item)
             stored = {k: row[k] for k in METRIC_KEYS if k in row}
             assert all(stored[k] == fresh[k] for k in stored), f"{row['qa_id']}: stored metrics differ"
             row.update(fresh)

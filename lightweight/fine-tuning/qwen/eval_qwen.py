@@ -12,11 +12,17 @@ and `summary_<split>.json` in `--out`. Resumes if the predictions file already e
 
 Rule: the test split is run once per frozen configuration. Compare and choose on validation.
 
+Neighbour experiment: `--inputs eval_validation_neighbors.jsonl` (from `common/build_neighbors.py`).
+For those inputs the neighbour chunks are dropped, last added first, until the prompt fits
+`--max-context` (exact token count); each record stores the evidence it kept.
+
 Usage:
     python qwen/eval_qwen.py --split validation --adapter /kaggle/working/qwen-3.5-4b-lora-b/adapter --variant lora_b
     python qwen/eval_qwen.py --split test       --adapter /kaggle/working/qwen-3.5-4b-lora-b/adapter --variant lora_b
     python qwen/eval_qwen.py --split validation --variant baseline      # base model, no adapter
     python qwen/eval_qwen.py --split validation --variant lora_b --adapter ... --limit 10   # smoke test
+    python qwen/eval_qwen.py --split validation --variant lora_b_nb8k --adapter ... \
+        --inputs eval_validation_neighbors.jsonl --max-context 8192 --out /kaggle/working/nb8k
 """
 from __future__ import annotations
 
@@ -32,6 +38,8 @@ sys.path.insert(0, str(HERE.parent / "common"))
 
 from build_data import read_jsonl  # noqa: E402
 from evaluate import assess, summarize  # noqa: E402
+from neighbors import trim_to_fit  # noqa: E402
+from prompt import build_prompt  # noqa: E402
 
 BASE_MODEL = "unsloth/Qwen3.5-4B"
 MAX_CONTEXT = 4096
@@ -46,11 +54,13 @@ def main() -> None:
     parser.add_argument("--data-dir", type=Path, default=HERE.parent / "data")
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--limit", type=int, default=None, help="first N questions only (smoke test)")
+    parser.add_argument("--inputs", default=None, help="inputs file in --data-dir (default eval_<split>.jsonl)")
+    parser.add_argument("--max-context", type=int, default=MAX_CONTEXT, help="prompt + answer tokens (default 4096)")
     args = parser.parse_args()
 
     out = args.out or (args.adapter.parent if args.adapter else Path("/kaggle/working/qwen-3.5-4b-baseline"))
     out.mkdir(parents=True, exist_ok=True)
-    items = read_jsonl(args.data_dir / f"eval_{args.split}.jsonl")[: args.limit]
+    items = read_jsonl(args.data_dir / (args.inputs or f"eval_{args.split}.jsonl"))[: args.limit]
     pred_path = out / f"qwen_{args.variant}_{args.split}.jsonl"
 
     done = {r["qa_id"]: r for r in read_jsonl(pred_path)} if pred_path.exists() else {}
@@ -67,7 +77,7 @@ def main() -> None:
             assert (args.adapter / "adapter_config.json").exists(), f"no adapter in {args.adapter}"
         model, processor = FastModel.from_pretrained(
             model_name=str(args.adapter or BASE_MODEL),   # an adapter folder loads base + LoRA
-            max_seq_length=MAX_CONTEXT,
+            max_seq_length=args.max_context,
             load_in_4bit=True,
         )
         if args.adapter:
@@ -80,6 +90,16 @@ def main() -> None:
             for i, item in enumerate(items, start=1):
                 if item["qa_id"] in done:
                     continue
+                if "neighbor_ids" in item:   # neighbour experiment: keep what fits
+                    def fits(evidence, question=item["question"]):
+                        t = processor.apply_chat_template(
+                            [{"role": "user", "content": build_prompt(question, evidence)}],
+                            tokenize=False, add_generation_prompt=True, enable_thinking=False)
+                        n = len(tokenizer(t, add_special_tokens=False)["input_ids"])
+                        return n + MAX_NEW_TOKENS <= args.max_context
+                    evidence, kept = trim_to_fit(item["evidence_record"], item["neighbor_ids"], fits)
+                    item = dict(item, evidence_record=evidence, neighbor_ids=kept,
+                                prompt=build_prompt(item["question"], evidence))
                 text = processor.apply_chat_template(
                     [{"role": "user", "content": item["prompt"]}],
                     tokenize=False, add_generation_prompt=True, enable_thinking=False,
@@ -95,7 +115,13 @@ def main() -> None:
                     "gold_fully_retrieved": item["gold_fully_retrieved"],
                     "prompt_tokens": int(prompt_tokens),
                 }
-                if prompt_tokens + MAX_NEW_TOKENS > MAX_CONTEXT:
+                if "neighbor_ids" in item:
+                    record.update(evidence_chunk_ids=[str(c["chunk_id"]) for c in item["evidence_record"]],
+                                  neighbors_kept=len(item["neighbor_ids"]),
+                                  gold_in_evidence=item["gold_in_evidence"] and all(
+                                      g in {str(c["chunk_id"]) for c in item["evidence_record"]}
+                                      for g in map(str, item["support"].get("gold_chunk_ids") or [])))
+                if prompt_tokens + MAX_NEW_TOKENS > args.max_context:
                     record.update(status="skipped_context", generated_answer=None,
                                   generated_tokens=0, elapsed_seconds=0)
                 else:

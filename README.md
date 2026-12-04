@@ -74,17 +74,19 @@ Test set, 593 rows, one run each (v2):
 ## 4. Answer writer (`lightweight/`)
 
 - Qwen3.5-4B with a LoRA adapter writes a JSON answer (`risposta`, `fonte`, `chunk_ids`) from the 5 passages retrieved by bge-m3, or `Non indicato nei documenti.`.
-- Trained on 746 rows of the v2 train split, evaluated once on the 493 test questions (Zurich Impresa). Llama-3.2-3B is kept as a zero-shot benchmark only.
+- Run B trained on 753 rows of the v2 train split, evaluated once on the 493 test questions (Zurich Impresa). Llama-3.2-3B is kept as a zero-shot benchmark only.
 
-| test, 493 questions | Llama-3.2-3B zero-shot | Qwen3.5-4B zero-shot | Qwen3.5-4B + LoRA |
-|---|---|---|---|
-| accuracy (automatic estimate) | 16.6% | 67.1% | **74.4%** |
-| mean latency per answer (T4) | 6.7 s | 7.5 s | **5.9 s** |
-| valid JSON | 250 | 458 | **489** |
-| correct abstention (of 97) | 2 | 83 | **90** |
-| answer with aligned citation (of 396) | 108 | 306 | **349** |
+| test, 493 questions | Llama-3.2-3B zero-shot | Qwen3.5-4B zero-shot | Qwen3.5-4B + LoRA run A | **Qwen3.5-4B + LoRA run B** |
+|---|---|---|---|---|
+| accuracy (automatic estimate) | 16.6% | 67.1% | 74.4% | **78.9%** |
+| right fact in the answer (of 396) | 145 | 284 | 287 | **304** |
+| mean latency per answer (T4) | 6.7 s | 7.5 s | 5.9 s | **5.0 s** |
+| valid JSON | 250 | 458 | 489 | **493** |
+| correct abstention (of 97) | 2 | 83 | 90 | **93** |
+| answer with aligned citation (of 396) | 108 | 306 | 349 | **361** |
 
-- The LoRA gains come from format, citations and abstentions; it does not find the right fact more often than zero-shot Qwen (see the paired test in the lightweight README). Run B (5 retrieved chunks, 3 epochs) is ready to run.
+- Run B (5 retrieved chunks in the training prompt, 3 epochs, best epoch kept) is the chosen answer writer. It beats zero-shot Qwen and run A on accuracy (paired McNemar p < 0.001 and p = 0.001) and, unlike run A, also finds the right fact more often.
+- The weak spot is multi-fact questions where retrieval misses part of the evidence: the next step is in retrieval, not training.
 - The data step is rebuilt in code and checked byte for byte against the files used on Kaggle; every summary is recomputed from the committed predictions by `pytest`.
 - `lightweight/src/run.py` is still a stub (retrieval and model not wired in).
 - Start from [`lightweight/README.md`](lightweight/README.md).

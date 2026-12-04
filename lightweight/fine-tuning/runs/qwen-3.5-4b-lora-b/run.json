@@ -64,7 +64,17 @@
       "predictions": "qwen_lora_b_validation.jsonl",
       "summary": "summary_validation.json"
     },
-    "test": "pending (step C, run once)",
+    "test": {
+      "split": "test (493 questions, Zurich Impresa only), run once on 4 Dec 2026",
+      "inputs_sha256": "4054c9ecb272b46359be43a5f89a420abcf7de3b3cd10f3e8fa04734f4b06df2",
+      "predictions": "qwen_lora_b_test.jsonl",
+      "summary": "summary_test.json",
+      "accuracy": 0.789,
+      "mcnemar_accuracy_p": {
+        "vs_zero_shot_qwen": "< 0.001",
+        "vs_run_a": 0.001
+      }
+    },
     "max_context": 4096,
     "max_new_tokens": 256,
     "decoding": "greedy",
@@ -85,7 +95,8 @@
     "note": "Kaggle Tesla T4, no bfloat16 (float32)"
   },
   "open_points": [
-    "Run B is compared with run A and zero-shot Qwen only on the test set (same 493 questions): validation numbers are not comparable with the run A test numbers.",
+    "Says 'Non indicato' on 18 answerable test questions (zero-shot Qwen: 11, not significant, p = 0.21): to review.",
     "Labels are draft (verified: false)."
-  ]
+  ],
+  "status": "chosen answer writer for the Lightweight path"
 }

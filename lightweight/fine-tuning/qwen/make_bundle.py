@@ -5,9 +5,10 @@ Rebuilds the data with `common/build_data.py`, then packs the code and the data 
 repository layout kept, so the scripts find each other on Kaggle as they do here:
 
     lightweight-qwen-bundle.zip
-      common/   prompt.py build_data.py evaluate.py score.py
+      common/   prompt.py build_data.py evaluate.py score.py neighbors.py build_neighbors.py
       qwen/     train_qwen.py eval_qwen.py
-      data/     train_retrieved.jsonl validation_retrieved.jsonl eval_validation.jsonl eval_test.jsonl manifest.json
+      data/     train_retrieved.jsonl validation_retrieved.jsonl eval_validation.jsonl eval_test.jsonl
+                eval_validation_neighbors.jsonl manifest.json
 
 Usage, from the repository root:
     python lightweight/fine-tuning/qwen/make_bundle.py
@@ -28,14 +29,17 @@ FT = HERE.parent
 DIST = FT / "dist"
 FILES = [
     "common/prompt.py", "common/build_data.py", "common/evaluate.py", "common/score.py",
+    "common/neighbors.py", "common/build_neighbors.py",
     "qwen/train_qwen.py", "qwen/eval_qwen.py",
     "data/train_retrieved.jsonl", "data/validation_retrieved.jsonl",
-    "data/eval_validation.jsonl", "data/eval_test.jsonl", "data/manifest.json",
+    "data/eval_validation.jsonl", "data/eval_test.jsonl", "data/eval_validation_neighbors.jsonl",
+    "data/manifest.json",
 ]
 
 
 def main() -> None:
     subprocess.run([sys.executable, str(FT / "common" / "build_data.py")], check=True)
+    subprocess.run([sys.executable, str(FT / "common" / "build_neighbors.py")], check=True)
     DIST.mkdir(exist_ok=True)
     archive = DIST / "lightweight-qwen-bundle.zip"
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:

@@ -1,6 +1,6 @@
 # Lightweight: RAG + answer writer
 
-The Lightweight path answers single-lookup questions. It retrieves 5 passages from the policy documents (BAAI/bge-m3) and an SLM, **Qwen3.5-4B with a LoRA adapter**, writes the answer as JSON from those passages only:
+The Lightweight path answers single-lookup questions. It retrieves 5 passages from the policy documents (BAAI/bge-m3) and an SLM, **Qwen3.5-4B with a LoRA adapter** (run B), writes the answer as JSON from those passages only:
 
 ```json
 {"risposta": "...", "fonte": "exact quote from a passage", "chunk_ids": ["zurich_impresa_p054_c03"]}
@@ -8,7 +8,7 @@ The Lightweight path answers single-lookup questions. It retrieves 5 passages fr
 
 When the passages do not contain the answer, the expected output is `{"risposta": "Non indicato nei documenti.", "fonte": null, "chunk_ids": []}`.
 
-**Status (3 Dec 2026):** run A (the saved adapter) is trained and evaluated on the test set; run B (retraining, see below) is trained and evaluated on validation (74% accuracy); its test run (step C) is pending. The data step is rebuilt in code and checked against the files used on Kaggle. `src/run.py` (the pipeline entry point) is still a stub: retrieval and model loading are not wired in yet.
+**Status (4 Dec 2026):** run B is the chosen answer writer: 78.9% accuracy on the 493 test questions, against 74.4% for run A and 67.1% for zero-shot Qwen, and the fastest (5.0 s per answer). The data step is rebuilt in code and checked against the files used on Kaggle. `src/run.py` (the pipeline entry point) is still a stub: retrieval and model loading are not wired in yet.
 
 ## Layout
 
@@ -37,7 +37,9 @@ lightweight/
       make_bundle.py               # builds the zip to upload to Kaggle
     data/                          # generated, git-ignored; manifest.json committed
     provenance/                    # test-set audit, 24-question validation manifest
-    runs/qwen-3.5-4b-lora-a/       # LoRA predictions, summaries, run.json
+    runs/qwen-3.5-4b-lora-a/       # run A: predictions, summaries, run.json
+    runs/qwen-3.5-4b-lora-b/       # run B (chosen): training log, validation and test predictions, summaries, run.json
+    model_adapters/                # adapter weights, git-ignored (sha256 in each run.json)
 ```
 
 Every run folder holds the raw predictions (`*.jsonl`, one line per test question with the generated text) and `summary_test.json`. A test checks that each summary can be recomputed from its predictions.
@@ -48,56 +50,60 @@ The test set has 396 answerable questions and 97 that the documents do not answe
 
 **Accuracy** (automatic estimate, see "Metrics" below): a question counts as right when the answer contains the right fact *and* quotes it from a cited passage, or, for an unanswerable question, when the model correctly says "Non indicato nei documenti.".
 
-| | Llama-3.2-3B zero-shot | Qwen3.5-4B zero-shot | **Qwen3.5-4B + LoRA (run A)** |
-|---|---|---|---|
-| **accuracy, all 493** | 16.6% | 67.1% | **74.4%** |
-| accuracy, answerable (396) | 20.2% | 62.6% | **70.0%** |
-| accuracy, unanswerable (97) | 2.1% | 85.6% | **92.8%** |
-| right fact in the answer (396) | 145 | 284 | 287 |
-| quote found in a cited passage (396) | 108 | 306 | **349** |
-| cites a gold passage (396) | 150 | 325 | 333 |
-| "Non indicato" on an answerable question | 2 | 11 | 25 |
-| word-overlap F1 with the gold answer | 0.21 | 0.39 | **0.56** |
-| valid JSON (493) | 250 | 458 | **489** |
+| | Llama-3.2-3B zero-shot | Qwen3.5-4B zero-shot | Qwen3.5-4B + LoRA run A | **Qwen3.5-4B + LoRA run B** |
+|---|---|---|---|---|
+| **accuracy, all 493** | 16.6% | 67.1% | 74.4% | **78.9%** |
+| accuracy, answerable (396) | 20.2% | 62.6% | 70.0% | **74.7%** |
+| accuracy, unanswerable (97) | 2.1% | 85.6% | 92.8% | **95.9%** |
+| right fact in the answer (396) | 145 | 284 | 287 | **304** |
+| quote found in a cited passage (396) | 108 | 306 | 349 | **361** |
+| cites a gold passage (396) | 150 | 325 | **333** | 326 |
+| "Non indicato" on an answerable question (lower is better) | 2 | 11 | 25 | 18 |
+| word-overlap F1 with the gold answer | 0.21 | 0.39 | 0.56 | **0.60** |
+| valid JSON (493) | 250 | 458 | 489 | **493** |
 
 Accuracy by question type and by retrieval:
 
-| | Llama | Qwen zero-shot | Qwen + LoRA |
-|---|---|---|---|
-| single value (198) | 30.3% | 79.3% | 83.3% |
-| conditional (124) | 14.5% | 66.9% | 80.6% |
-| multi fact (74) | 2.7% | 10.8% | 16.2% |
-| unanswerable (97) | 2.1% | 85.6% | 92.8% |
-| answerable, all gold retrieved (340) | 22.9% | 71.2% | 78.5% |
-| answerable, gold partly missing (56) | 3.6% | 10.7% | 17.9% |
+| | Llama | Qwen zero-shot | run A | run B |
+|---|---|---|---|---|
+| single value (198) | 30.3% | 79.3% | 83.3% | **90.4%** |
+| conditional (124) | 14.5% | 66.9% | 80.6% | **84.7%** |
+| multi fact (74) | 2.7% | 10.8% | 16.2% | 16.2% |
+| unanswerable (97) | 2.1% | 85.6% | 92.8% | **95.9%** |
+| answerable, all gold retrieved (340) | 22.9% | 71.2% | 78.5% | **84.1%** |
+| answerable, gold partly missing (56) | 3.6% | 10.7% | 17.9% | 17.9% |
 
 Latency per answer (Kaggle T4, float32, 4-bit base, greedy, max 256 new tokens):
 
-| | Llama | Qwen zero-shot | Qwen + LoRA |
-|---|---|---|---|
-| mean / median | 6.7 s / 7.2 s | 7.5 s / 6.9 s | **5.9 s / 6.3 s** |
-| 90th / 95th percentile | 8.2 s / 8.3 s | 11.8 s / 12.6 s | **8.0 s / 8.8 s** |
-| max | 11.6 s | 121.1 s | 13.8 s |
-| mean prompt / generated tokens | 2,679 / 210 | 2,311 / 123 | 2,311 / 86 |
-| generated tokens per second | 31.4 | 16.6 | 14.5 |
+| | Llama | Qwen zero-shot | run A | run B |
+|---|---|---|---|---|
+| mean / median | 6.7 s / 7.2 s | 7.5 s / 6.9 s | 5.9 s / 6.3 s | **5.0 s / 5.1 s** |
+| 90th / 95th percentile | 8.2 s / 8.3 s | 11.8 s / 12.6 s | 8.0 s / 8.8 s | **6.5 s / 7.6 s** |
+| max | 11.6 s | 121.1 s | 13.8 s | 25.8 s |
+| mean prompt / generated tokens | 2,679 / 210 | 2,311 / 123 | 2,311 / 86 | 2,311 / 75 |
+| generated tokens per second | 31.4 | 16.6 | 14.5 | 15.0 |
 
-Is the LoRA really better than zero-shot Qwen? Paired McNemar test on the same questions (`common/compare.py`):
+Are the differences real? Paired McNemar test on the same questions (`common/compare.py`):
 
-| metric | zero-shot | LoRA | only LoRA right | only zero-shot right | p |
+| metric | zero-shot | run A | run B | p, run B vs zero-shot | p, run B vs run A |
 |---|---|---|---|---|---|
-| accuracy (493) | 331 | 367 | 65 | 29 | < 0.001 |
-| right fact in the answer (396) | 284 | 287 | 32 | 29 | 0.80 |
-| quote found in a cited passage (396) | 306 | 349 | 69 | 26 | < 0.001 |
-| "Non indicato" on an answerable question (396, lower is better) | 11 | 25 | 16 | 2 | 0.001 |
-| correct abstention (97) | 83 | 90 | 7 | 0 | 0.016 |
-| valid JSON (493) | 458 | 489 | 33 | 2 | < 0.001 |
+| accuracy (493) | 331 | 367 | 389 | < 0.001 | 0.001 |
+| right fact in the answer (396) | 284 | 287 | 304 | 0.012 | 0.005 |
+| quote found in a cited passage (396) | 306 | 349 | 361 | < 0.001 | 0.073 |
+| cites a gold passage (396) | 325 | 333 | 326 | 1.00 | 0.48 |
+| "Non indicato" on an answerable question (396, lower is better) | 11 | 25 | 18 | 0.21 | 0.17 |
+| correct abstention (97) | 83 | 90 | 93 | 0.002 | 0.25 |
+| valid JSON (493) | 458 | 489 | 493 | < 0.001 | 0.13 |
+
+Run A vs zero-shot (earlier analysis): accuracy p < 0.001, right fact p = 0.80, "Non indicato" on answerable questions p = 0.001.
 
 How to read it:
 
-- The LoRA is clearly better on format, citations and abstentions, and faster (shorter answers, no 2-minute outliers).
-- It does **not** find the right fact more often (287 vs 284, p = 0.80): the accuracy gain comes from quoting correctly and abstaining correctly.
-- It says "Non indicato" on answerable questions more often (25 vs 11): look at these cases.
-- Multi-fact questions are the weak point (16%), mostly because retrieval misses part of the evidence.
+- **Run B is the best model and is kept.** It beats zero-shot Qwen and run A on accuracy, and the difference is real (p < 0.001 and p = 0.001).
+- **Run B finds the right fact more often** (304 vs 284 and 287, significant against both). Run A did not (p = 0.80): its gain came only from format and citations. Training with the 5 retrieved chunks, as at test time, is what made the difference.
+- It is the fastest (5.0 s mean) and always returns valid JSON.
+- It says "Non indicato" on answerable questions 18 times, against 11 for zero-shot Qwen (not significant, p = 0.21): to watch.
+- Multi-fact questions stay weak (16%) and, when retrieval misses part of the evidence, accuracy drops to 18% (84% when all gold passages are retrieved). The next gain comes from retrieval (adding neighbour chunks), not from more training.
 - Llama often breaks the JSON format zero-shot, which is why it is far behind. It is kept as a reference and is not fine-tuned here.
 
 ## Metrics
@@ -124,7 +130,7 @@ Limits of these metrics:
 - The gold labels are LLM-written and unreviewed (`verified: false`).
 - The real check is human review on a hand-written golden set.
 
-## Run B: retraining (trained; test pending)
+## Run B: retraining (done, chosen)
 
 Same dataset, three changes, everything else as in run A so the effect is measurable:
 
@@ -149,7 +155,7 @@ How to run it:
 
 The time estimates come from run A (about 15 s per step with shorter prompts); prompts with 5 chunks are about 3 times longer.
 
-### Run B results so far
+### Run B training and validation
 
 Training ran on 3 Dec 2026: 3 epochs, 567 steps, 4 h 16 min on a T4, no rows dropped by the length limit. Details and hashes: `fine-tuning/runs/qwen-3.5-4b-lora-b/run.json`.
 
@@ -174,7 +180,7 @@ Validation, 150 questions (`summary_validation.json`):
 | all gold retrieved / gold partly missing | 78.6% / 17.6% |
 | latency mean / p95 | 5.0 s / 7.0 s |
 
-These questions differ from the test set, so they cannot be compared with the run A and zero-shot tables above. The comparison is made on the test set (step C). The weak spot is multi-fact questions whose gold chunks are not all retrieved: a retrieval problem, to be tested separately (neighbour chunks) without retraining.
+Validation questions differ from the test set, so these numbers are not compared with the tables above. The test results (step C, run once on 4 Dec 2026) are in "Results" at the top: `summary_test.json` and `qwen_lora_b_test.jsonl` in the run folder.
 
 ## Reproduce
 

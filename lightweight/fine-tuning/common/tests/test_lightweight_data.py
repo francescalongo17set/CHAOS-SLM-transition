@@ -75,3 +75,27 @@ def test_metric_ceiling_on_the_gold_answers():
     full = [i for i in items if i["expected_behavior"] == "absent" or i["gold_fully_retrieved"]]
     scores = [assess(json.dumps(i["target"], ensure_ascii=False), i)["correct"] for i in full]
     assert (sum(scores), len(scores)) == (404, 437)
+
+
+def test_neighbours_add_adjacent_chunks_and_trimming_keeps_retrieved():
+    from neighbors import expand, load_corpus, neighbours, trim_to_fit
+    from prompt import build_prompt
+
+    corpus = load_corpus()
+    items = [build_eval_record(qa) for qa in _qa("validation")]
+    recovered = 0
+    for item in items:
+        retrieved = [str(c["chunk_id"]) for c in item["evidence_record"]]
+        evidence, added = expand(item["evidence_record"], corpus)
+        ids = [str(c["chunk_id"]) for c in evidence]
+        assert len(ids) == len(set(ids))                                   # no chunk twice
+        assert [i for i in ids if i in set(retrieved)] == retrieved        # retrieved order kept
+        assert set(ids) == set(retrieved) | set(added)
+        assert all(any(n in neighbours(r, corpus) for r in retrieved) for n in added)
+        short, kept = trim_to_fit(evidence, added, lambda e: len(e) <= 5)
+        assert [str(c["chunk_id"]) for c in short] == retrieved and kept == []
+        gold = set(map(str, item["support"].get("gold_chunk_ids") or []))
+        if item["expected_behavior"] == "answer" and not item["gold_fully_retrieved"]:
+            recovered += bool(gold) and gold <= set(ids)
+        assert build_prompt(item["question"], evidence).count("CHUNK ID:") == len(ids)
+    assert recovered == 12   # of the 17 validation questions with gold partly missing
