@@ -53,7 +53,11 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Navisio broker API", lifespan=lifespan)
+# Recent FastAPI versions emit OpenTelemetry signals by themselves; with an opentelemetry-api of another version the first request
+# raised "TypeError: get_logger() takes 1 positional argument" (CI, 4 Dec 2026). The backend has no exporter, so all three are off.
+# Older FastAPI versions store unknown keyword arguments and ignore them, so this is safe there too.
+app = FastAPI(title="Navisio broker API", lifespan=lifespan,
+              telemetry={"tracing": False, "metrics": False, "logs": False})
 if os.environ.get("NAVISIO_TUNER") == "1":  # dev tool: manual tau tuning on the golden set, page at /tuner
     from api import tuner
     app.include_router(tuner.make_router(_lock))

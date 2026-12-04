@@ -1,0 +1,56 @@
+{
+  "run_id": "qwen-3.5-4b-lora-b",
+  "config": {
+    "run_id": "qwen-3.5-4b-lora-b",
+    "base_model": "unsloth/Qwen3.5-4B",
+    "load_in_4bit": true,
+    "max_length": 4096,
+    "lora_r": 8,
+    "lora_alpha": 16,
+    "lora_dropout": 0,
+    "target_modules": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj",
+      "gate_proj",
+      "up_proj",
+      "down_proj"
+    ],
+    "epochs": 3,
+    "per_device_batch": 1,
+    "gradient_accumulation": 4,
+    "learning_rate": 0.0001,
+    "warmup_steps": 10,
+    "scheduler": "linear",
+    "optimizer": "adamw_8bit",
+    "weight_decay": 0.01,
+    "seed": 3407,
+    "logging_steps": 10
+  },
+  "max_steps_override": -1,
+  "train_rows": 753,
+  "validation_rows": 133,
+  "dropped_too_long": {
+    "train": 0,
+    "validation": 0
+  },
+  "data_sha256": {
+    "train_retrieved.jsonl": "fe23c8dc573e211c57df976911181e42437fec7e04ca303f49c115569bf5f37a",
+    "validation_retrieved.jsonl": "ab9da18e82cde2e0f8bcbd6b0d045863c0884234d9dcd937e62c3078eec9884b"
+  },
+  "global_steps": 567,
+  "train_loss": 0.18475451366401013,
+  "best_checkpoint": "/kaggle/working/qwen-3.5-4b-lora-b/checkpoints/checkpoint-189",
+  "best_eval_loss": 0.23368465900421143,
+  "training_minutes": 256.37,
+  "adapter_model.safetensors_sha256": "2115c16df8ef3a53d3811a1bd1afce6d83ad0e128dd88d1480a02d7edc8138f1",
+  "environment": {
+    "gpu": "Tesla T4",
+    "unsloth": "2026.11.13",
+    "transformers": "5.17.0",
+    "trl": "1.15.0",
+    "peft": "0.21.2",
+    "torch": "2.11.0+cu130"
+  }
+}

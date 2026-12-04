@@ -84,7 +84,7 @@ For example, "How much notice is needed for direct payment?" is a single lookup,
 - **You receive:** the question and the context
 - **You give back:** the answer and the passages it is based on
 - **Contract and example:** `contracts/lightweight.py`, `contracts/examples/lightweight.json`
-- **Also yours:** the rest of `lightweight/` (notebooks and experiments)
+- **Also yours:** `lightweight/baselines/` and `lightweight/fine-tuning/` (model experiments). The prompt the model was trained with is in `lightweight/fine-tuning/common/prompt.py`: use it as is. See `lightweight/README.md`
 
 ## Agentic
 
