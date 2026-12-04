@@ -108,3 +108,11 @@ def test_ingest_roundtrip_owner_and_noop(kb, pdf_bytes):
 
 def test_ingest_reports_empty_document(kb, pdf_bytes):
     assert "no text" in rag.ingest(pdf_bytes([[]]), "s1", kb).note
+
+
+def test_policy_scope_limits_the_seeded_search(kb):
+    other = [Chunk("alt_p001_c01", "alt", 1, "Recesso", "il recesso va comunicato entro trenta giorni con raccomandata")]
+    kb.base.add(other, kb.embedder.embed_passages([c.text for c in other]))
+    assert {h.doc_id for h in retrieve("recesso", Scope(), kb).kb_hits} == {"pol", "alt"}  # no policy: all of them
+    assert {h.doc_id for h in retrieve("recesso", Scope(policy="alt"), kb).kb_hits} == {"alt"}
+    assert retrieve("recesso", Scope(policy="missing"), kb).kb_hits == []

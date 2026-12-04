@@ -16,7 +16,7 @@ Find your system in [`docs/pipeline.md`](docs/pipeline.md) and work inside its f
 From the repository root:
 
 ```bash
-pip install pytest numpy pymupdf fastapi httpx
+pip install pytest numpy pymupdf fastapi httpx python-multipart
 ```
 
 ```bash

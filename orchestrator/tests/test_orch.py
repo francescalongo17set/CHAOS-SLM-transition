@@ -75,7 +75,7 @@ def test_confidence_is_a_probability_and_grows_with_certainty():
 
 
 def test_frozen_config_is_the_provisional_one():
-    assert conf.CONFIG["formula"] == "D_wgeo" and conf.TAU == pytest.approx(0.9205)
+    assert conf.CONFIG["formula"] == "D_wgeo" and conf.TAU == pytest.approx(0.68)
     assert conf.CONFIG["weights"] == {"scope_check": 5, "feature_classification": 1, "complexity_estimation": 5}
 
 

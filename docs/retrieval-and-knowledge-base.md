@@ -28,25 +28,25 @@ A chunk (`contracts/rag.py`) has `chunk_id` = `{doc_id}_p{page:03d}_c{n:02d}`, `
 
 `retrieve(query, scope, k=5)` is the only retrieval entry point and accepts any query string:
 
-- **Round 1**: the attachments of `scope.owner` (the session). Empty when there are none.
-- **Round 2**: the seeded KB, **all** seeded policies.
+- **Round 1**: the private library of `scope.owner` (the user). Empty when there are none.
+- **Round 2**: the seeded KB: all seeded policies, or only `scope.policy` (the `policyId` the broker chose in the public library) when it is set. An unknown policy id finds nothing.
 - k = 5 per round. **No score threshold; both rounds always run**, so a lightweight request always gets up to 5 passages whatever their relevance.
 - Result `Retrieval(attachment_hits, kb_hits)`; a `Hit` has `chunk_id`, `doc_id`, `score`, `page`, `section_path`, `text`, `step`.
-- Attachments of other owners are never searched. Seeded policies have no owner and are visible to everyone.
+- Documents of other owners are never searched. Seeded policies have no owner and are visible to everyone.
 
 `gather(question, decide, scope, max_extra=2)` is the "stage 2" loop: stage 1 retrieves for the question, then `decide(question, hits_so_far)` (injected; the answer-writer model will be the real decider) may ask for up to 2 extra queries. It stops when `need_more` is false, a query repeats, or a query finds nothing new. Hits are deduplicated by `chunk_id` with a `step` field (0 = stage 1). **Today `decide` is a stub that never asks for more**, so only stage 1 runs.
 
 ## How lightweight uses it (`lightweight/src/run.py`)
 
-1. `gather(question, decide, Scope(owner=session_id))` with the original question text.
+1. `gather(question, decide, Scope(owner=user_id, policy=selected_policy))` with the original question text.
 2. Sources = attachment hits then KB hits, ids prefixed `att:` and `kb:`, `Source.text` = the chunk text.
 3. The answer text is a **placeholder**: `[lightweight stub] answer writer not implemented yet (N passages retrieved)`.
 
-## Attachments
+## Private library
 
-`pipeline/attachments.py`: for each attachment of the context, parse, chunk (`generic`), send the chunks through `safety.run_chunks` (unsafe or unjudged chunks are dropped), embed and store. The document id is `att_` + sha256 of owner and bytes (re-attaching the same file in the same session is a no-op). Failures become a note appended to the answer; they never block the question. An attachment with an empty `session_id` is ignored with a note.
+`pipeline/library.py`, called by `POST /library` (the chat's ＋ button and the Private library view use the same endpoint): the PDF is checked (magic bytes, 10 MB), parsed, chunked (`generic`) with `owner`, `filename`, `pages` and `uploaded_at` in each chunk's metadata, and the chunks go through `safety.run_chunks`. **One passage that is unsafe or has no verdict rejects the whole document** and nothing is stored; the broker is told how many passages failed. Otherwise the chunks are embedded and stored. The document id is `att_` + sha256 of owner and bytes: the same file of the same user is not ingested twice. Deleting removes the document's chunks. A PDF with no selectable text (a scan) is refused; there is no OCR.
 
-**Not reachable from the product today**: the API request has no attachments field and `POST /library` returns 501. The code and its tests (`pipeline/tests/test_attachments.py`) are real.
+Limits: the ingestion runs inside the request under the API's global lock, so a long upload delays every answer (and can exceed the UI server's 45 s timeout); see [known-issues.md](known-issues.md). With the safety **stub** every passage passes, so the rejection path is only exercised by tests.
 
 ## Measured quality, and how far to trust it
 
@@ -56,4 +56,4 @@ On the 792 answerable train and validation QA questions whose gold chunk is in t
 
 ## Known limitations
 
-See [known-issues.md](known-issues.md): retrieval ignores the conversation (follow-up questions are not rewritten), ignores `selected_policy`, has no relevance threshold, the generic chunker is untested on real documents, the UI accepts TXT/Markdown but the parser is PDF-only, and the KB is not reproducible from git alone.
+See [known-issues.md](known-issues.md): retrieval ignores the conversation (follow-up questions are not rewritten), has no relevance threshold, the generic chunker is untested on real documents, and the KB is not reproducible from git alone.

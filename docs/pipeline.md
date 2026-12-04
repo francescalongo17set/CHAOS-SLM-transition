@@ -8,7 +8,7 @@ Find your part below. It tells you which folder is yours, what you receive and w
 
 ## How a question travels
 
-1. A broker asks a question. We attach the **context**: the earlier messages, the selected policy and the library.
+1. A broker asks a question. We attach the **context**: the earlier messages, the selected policy and the user (whose private documents the retrieval also searches). Documents enter the library separately, through `POST /library` (see [retrieval-and-knowledge-base.md](retrieval-and-knowledge-base.md)), not with the question.
 2. **Safety** decides whether the question may continue. If not, the broker gets a refusal and it stops here.
 3. The **orchestrator** picks a path. Inside it:
    - the **decision model** reads the question and says how confident it is;
@@ -61,7 +61,7 @@ How it works (all in `orchestrator/src/orch/`):
 | `questions.py` | The three questions the model was trained on. Wording and option order are part of the model. A test compares them with the baselines YAML. |
 | `confidence.py` | Confidence = formula D (weighted geometric mean of the calibrated top probabilities, weights 5:1:5) with the frozen temperatures from `confidence.json`. **Provisional**: to be refit on a human-verified gold set. |
 | `dispatcher.py` | The v2 rule table (4 routes), plus the override: a `lightweight` prediction with confidence at or below tau goes to `agentic`. `refuse` and `quick_reply` are never overridden. |
-| `run.py` | Question and history -> probabilities -> labels -> confidence -> route. Tau comes from the input, or the frozen 0.9205 when `None`; 0 or below switches the override off. |
+| `run.py` | Question and history -> probabilities -> labels -> confidence -> route. Tau comes from the input, or the configured 0.68 when `None`; 0 or below switches the override off. |
 
 The model sees `{"available_docs": [...], "history": [...], "request": "..."}` as one JSON line, as in training. `available_docs` is the list of seeded policies. On a laptop a decision takes about 150 to 300 ms after a load of about 5 to 10 s. The output also carries `head_probs` for the prediction log.
 

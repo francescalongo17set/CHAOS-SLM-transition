@@ -23,7 +23,6 @@ from contracts.orchestrator import OrchestratorIn
 from contracts.quick_reply import QuickReplyIn
 from contracts.safety import SafetyIn
 from contracts.verification import VerificationIn
-from pipeline.attachments import ingest_attachments
 from pipeline.context import build_context
 
 log = logging.getLogger("pipeline")
@@ -44,12 +43,11 @@ class Result:
     safety_code: str = "OK"
     confidence: Optional[float] = None  # orchestrator confidence; None when safety blocked
     passed: Optional[bool] = None  # verification verdict; None when nothing was verified
-    notes: list[str] = field(default_factory=list)  # attachments that could not be fully ingested
 
 
 def run(question: str, context: ContextWindow = ContextWindow()) -> Answer:
     r = run_detailed(question, context)
-    return Answer(r.answer.text + "\n\n" + "\n".join(r.notes), r.answer.sources) if r.notes else r.answer
+    return r.answer
 
 
 def _step(name: str, started: float, detail: str) -> None:
@@ -63,22 +61,18 @@ def _done(route: str, t0: float, outcome: str = "") -> None:
 def run_detailed(question: str, context: ContextWindow = ContextWindow()) -> Result:
     t0 = time.perf_counter()
     t = time.perf_counter()
-    notes = ingest_attachments(context)  # attachments enter the knowledge base before the question is processed
-    if context.attachments:
-        _step("attachments", t, f"{len(context.attachments)} attached, {len(notes)} note(s) {notes or ''}")
-    t = time.perf_counter()
     checked = safety.run.run(SafetyIn(question, context))
     _step("safety", t, "ok" if checked.safety_pass else f"BLOCKED ({checked.status_code})")
     if not checked.safety_pass:
         _done("safety", t0, "(blocked)")
-        return Result(Answer(checked.user_message or REFUSAL), "safety", checked.status_code, notes=notes)  # fixed text, nothing to verify
+        return Result(Answer(checked.user_message or REFUSAL), "safety", checked.status_code)  # fixed text, nothing to verify
 
     question, context = checked.question, checked.context
     decision = orch.run.run(OrchestratorIn(question, context))  # logs its own block: probabilities, confidence, rule
     route = decision.route
     if route == "refuse":
         _done(route, t0)
-        return Result(Answer(REFUSAL), route, checked.status_code, decision.confidence, notes=notes)
+        return Result(Answer(REFUSAL), route, checked.status_code, decision.confidence)
     system, in_type = BRANCHES[route]
     t = time.perf_counter()
     answer = system.run(in_type(question, context)).answer
@@ -88,7 +82,7 @@ def run_detailed(question: str, context: ContextWindow = ContextWindow()) -> Res
     verdict = verification.run.run(VerificationIn(question, route, answer))
     _step("verification", t, "passed" if verdict.passed else f"passed={verdict.passed}")
     _done(route, t0)
-    return Result(verdict.answer, route, checked.status_code, decision.confidence, verdict.passed, notes)
+    return Result(verdict.answer, route, checked.status_code, decision.confidence, verdict.passed)
 
 
 def warmup() -> None:
