@@ -53,7 +53,11 @@ def run(question: str, context: ContextWindow = ContextWindow()) -> Answer:
 
 
 def _step(name: str, started: float, detail: str) -> None:
-    log.info("%-12s %s  (%.0f ms)", name, detail, (time.perf_counter() - started) * 1000)
+    log.info("  %-11s %s  [%.0f ms]", name, detail, (time.perf_counter() - started) * 1000)
+
+
+def _done(route: str, t0: float, outcome: str = "") -> None:
+    log.info("  => %s%s  [total %.0f ms]", route, f" {outcome}" if outcome else "", (time.perf_counter() - t0) * 1000)
 
 
 def run_detailed(question: str, context: ContextWindow = ContextWindow()) -> Result:
@@ -64,27 +68,26 @@ def run_detailed(question: str, context: ContextWindow = ContextWindow()) -> Res
         _step("attachments", t, f"{len(context.attachments)} attached, {len(notes)} note(s) {notes or ''}")
     t = time.perf_counter()
     checked = safety.run.run(SafetyIn(question, context))
-    _step("safety", t, f"pass={checked.safety_pass} code={checked.status_code}")
+    _step("safety", t, "ok" if checked.safety_pass else f"BLOCKED ({checked.status_code})")
     if not checked.safety_pass:
-        log.info("DONE         route=safety (blocked)  total %.0f ms", (time.perf_counter() - t0) * 1000)
+        _done("safety", t0, "(blocked)")
         return Result(Answer(checked.user_message or REFUSAL), "safety", checked.status_code, notes=notes)  # fixed text, nothing to verify
 
     question, context = checked.question, checked.context
-    t = time.perf_counter()
-    decision = orch.run.run(OrchestratorIn(question, context))
+    decision = orch.run.run(OrchestratorIn(question, context))  # logs its own block: probabilities, confidence, rule
     route = decision.route
-    _step("orchestrator", t, f"route={route} reason={decision.reason} confidence={decision.confidence}")
     if route == "refuse":
-        log.info("DONE         route=refuse  total %.0f ms", (time.perf_counter() - t0) * 1000)
+        _done(route, t0)
         return Result(Answer(REFUSAL), route, checked.status_code, decision.confidence, notes=notes)
     system, in_type = BRANCHES[route]
     t = time.perf_counter()
     answer = system.run(in_type(question, context)).answer
-    _step(route, t, f"answer {len(answer.text)} chars, {len(answer.sources)} source(s) {[s.id for s in answer.sources][:5]}")
+    ids = [s.id for s in answer.sources]
+    _step(route, t, f"{len(answer.text)} chars, {len(ids)} sources" + (f": {', '.join(ids[:3])}{' ...' if len(ids) > 3 else ''}" if ids else ""))
     t = time.perf_counter()
     verdict = verification.run.run(VerificationIn(question, route, answer))
-    _step("verification", t, f"passed={verdict.passed}")
-    log.info("DONE         route=%s  total %.0f ms", route, (time.perf_counter() - t0) * 1000)
+    _step("verification", t, "passed" if verdict.passed else f"passed={verdict.passed}")
+    _done(route, t0)
     return Result(verdict.answer, route, checked.status_code, decision.confidence, verdict.passed, notes)
 
 

@@ -102,15 +102,24 @@ Without `NAVISIO_DEV_LOGIN=1` you must set the cookie yourself: open the browser
 
 ## Backend logs
 
-Every `POST /answers` prints its path in the backend terminal, one block per step, all tagged with the first 8 characters of the `requestId`:
+Every `POST /answers` prints one block in the backend terminal. Example:
 
-- `REQUEST`: the question (cut at 200 characters) and the history length.
-- `attachments`, `safety`: outcome and status code.
-- `decision model`: the probabilities of the three heads, raw (as the model returns them) and calibrated, the label chosen for each head, the confidence D and tau.
-- `dispatcher`: the rule of the table that fired (R1 to R6, in `orchestrator/src/orch/dispatcher.py`), the reason and the route.
-- `orchestrator`, then the branch (`quick_reply`, `lightweight`, `agentic`) with the answer length and the sources, then `verification`, then `DONE` with the total time. Each step shows its time in ms.
+```
+14:58:11  abcdef12  'Qual è il periodo di carenza?'  (history 0)
+  safety      ok  [0 ms]
+  router      scope      in_scope 0.991 | out_of_scope 0.005 | quick_reply 0.004  =>  in_scope (calibrated 0.959)
+              feature    product_policy_analysis 0.960 | ibip_screening 0.009 | client_drafting 0.009 | +3 more  =>  product_policy_analysis (calibrated 0.906)
+              complexity simple 0.990 | complex 0.011  =>  simple (calibrated 0.913)
+              confidence D=0.933  tau=0.920  [laya-ft-multilingual-a, 41 ms]
+  dispatcher  R6 in scope, not sensitive, simple  =>  lightweight (simple_lookup)
+  lightweight 75 chars, 5 sources: kb:zurich_salute_p005_c03, ...  [14868 ms]
+  verification passed  [0 ms]
+  => lightweight  [total 14877 ms]
+```
 
-`LOG_LEVEL=WARNING make dev` silences it, `LOG_LEVEL=DEBUG` is the same as INFO for now. The setup is in `api/logs.py`.
+The header line has the time, the first 8 characters of the `requestId` and the question (cut at 200 characters). The probabilities are the model's raw ones (top 3 per head); "calibrated" is the top probability after calibration, the input of the confidence D. The dispatcher line names the rule of the table that fired (R1 to R6, in `orchestrator/src/orch/dispatcher.py`). Requests are served one at a time, so blocks never interleave.
+
+`LOG_LEVEL=WARNING make dev` silences the blocks; warnings and errors are prefixed with `!!`. The setup is in `api/logs.py`.
 
 ## 6. What to expect
 

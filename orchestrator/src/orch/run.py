@@ -3,6 +3,7 @@
 question + context -> Laya probabilities for 3 heads -> labels (argmax) -> confidence D -> route (+ low-confidence override).
 tau: OrchestratorIn.tau, or the frozen provisional one when None; tau <= 0 switches the override off."""
 import logging
+import time
 
 from contracts.orchestrator import OrchestratorIn, OrchestratorOut
 from orch import confidence as conf
@@ -14,11 +15,13 @@ log = logging.getLogger("orch")
 AVAILABLE_DOCS = tuple(sorted(SEEDED))  # the router saw the list of available documents; serving uses the seeded knowledge base
 
 
-def _fmt(p: dict) -> str:
-    return "  ".join(f"{k}={v:.4f}" for k, v in sorted(p.items(), key=lambda kv: -kv[1]))
+def _fmt(p: dict, top: int = 3) -> str:
+    ranked = sorted(p.items(), key=lambda kv: -kv[1])
+    return " | ".join(f"{k} {v:.3f}" for k, v in ranked[:top]) + (f" | +{len(ranked) - top} more" if len(ranked) > top else "")
 
 
 def run(x: OrchestratorIn) -> OrchestratorOut:
+    t0 = time.perf_counter()
     heads = get_model().predict(build_state(x.question, x.context.history, AVAILABLE_DOCS))
     labels = {h: max(p, key=p.get) for h, p in heads.items()}
     c = conf.confidence(heads)
@@ -27,8 +30,11 @@ def run(x: OrchestratorIn) -> OrchestratorOut:
         labels["scope_check"], labels["feature_classification"], labels["complexity_estimation"], c, tau)
     if log.isEnabledFor(logging.INFO):
         cal = conf.calibrate(heads)
-        lines = [f"  {h:<24} raw  {_fmt(heads[h])}\n  {'':<24} calib {_fmt(cal[h])}  -> {labels[h]}" for h in heads]
-        log.info("decision model (%s): probabilities per head\n%s\n  confidence D=%.4f tau=%s", get_model().name, "\n".join(lines), c, tau)
-        log.info("dispatcher: %s  [reason=%s] => route=%s", dispatcher.rule_text(
-            labels["scope_check"], labels["feature_classification"], labels["complexity_estimation"], c, tau), reason, route)
+        short = {"scope_check": "scope", "feature_classification": "feature", "complexity_estimation": "complexity"}
+        rows = [f"  {'router' if i == 0 else '':<11} {short[h]:<10} {_fmt(heads[h])}  =>  {labels[h]} (calibrated {max(cal[h].values()):.3f})"
+                for i, h in enumerate(heads)]
+        rows.append(f"  {'':<11} {'confidence':<10} D={c:.3f}  tau={'off' if tau is None else format(tau, '.3f')}  [{get_model().name}, {(time.perf_counter() - t0) * 1000:.0f} ms]")
+        log.info("\n".join(rows))
+        rule = dispatcher.rule_text(labels["scope_check"], labels["feature_classification"], labels["complexity_estimation"], c, tau)
+        log.info("  %-11s %s  =>  %s (%s)", "dispatcher", rule.split(" -> ")[0], route, reason)
     return OrchestratorOut(route=route, reason=reason, confidence=round(c, 4), head_probs=heads)

@@ -5,6 +5,7 @@ This layer only translates: it builds the ContextWindow, calls pipeline.run_deta
 Authentication is the host's job (the UI server insists on a bearer token or session cookie before forwarding)."""
 import logging
 import threading
+import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 
@@ -78,12 +79,11 @@ def library_upload():
 @app.post("/answers")
 def answers(req: AnswerRequest):
     key = (req.conversationId, req.requestId)
-    logs.request_id.set(req.requestId[:8])
     with _lock:
         if key in _done:
-            log.info("retry of an answered request: returning the stored answer")
+            log.info("\n%s  %s  retry: stored answer returned", time.strftime("%H:%M:%S"), req.requestId[:8])
             return _done[key]
-        log.info("REQUEST policy=%s history=%d question=%r", req.policyId or "-", len(req.history), req.question[:200])
+        log.info("\n%s  %s  %r  (history %d)", time.strftime("%H:%M:%S"), req.requestId[:8], req.question[:200], len(req.history))
         context = ContextWindow([Turn(h.role, h.text) for h in req.history], selected_policy=req.policyId, session_id=req.conversationId)
         try:
             body = to_ui_answer(pipeline.run_detailed(req.question, context))
