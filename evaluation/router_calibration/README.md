@@ -2,9 +2,10 @@
 
 300 broker requests with the three Laya labels (scope, feature, complexity), to recalibrate the router confidence: temperatures, head weights and τ (see `orchestrator/confidence/RESULTS.md`, "Next steps").
 
-- **Draft:** written by Claude on 4 Dec 2026 (`calibration_draft.jsonl`, `verified: false`). Not yet usable for calibration.
+- **Draft:** written by Claude on 4 Dec 2026 (`calibration_draft.jsonl`, `verified: false`).
+- **Final:** `calibration.jsonl` (300 rows, `verified: true`, Antonio odd IDs, Francesca even IDs), built from the draft on the team's confirmation that every row was checked and good. The review sheet's Status column was never filled in, so the file was not made by `convert.py`; if a label or a query was edited in the sheet, rebuild with `convert.py`.
 - **Review:** Antonio and Francesca check every row in the sheet [Router calibration set - review](https://claude.ai/artifact/4SbXQdkYbBiaaUyVR6Kk3A). The "Read me" tab of the sheet has the rules.
-- **Final:** download the sheet as .xlsx, then `python evaluation/router_calibration/convert.py <file>.xlsx`. It writes `calibration.jsonl` only when every row is Reviewed and has valid labels; the route is recomputed with the v2 dispatcher.
+- **Rebuild:** download the sheet as .xlsx, then `python evaluation/router_calibration/convert.py <file>.xlsx`. It writes `calibration.jsonl` only when every row is Reviewed and has valid labels; the route is recomputed with the v2 dispatcher.
 
 | Route | Rows | What |
 |---|---|---|
