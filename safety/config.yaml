@@ -12,8 +12,11 @@ routes:
   static_response_route: "static_response"  # TODO(WP2): confermare nome rotta nel Dispatcher v2
 
 kb_allowlist:
-  policies:                        # TODO(WP2): sostituire con gli ID reali delle polizze nella KB
+  policies:                        # Include seeded KB IDs + contract test ID
     - "POLICY_1"
+    - "zurich_salute"
+    - "generali_immagina_adesso"
+    - "zurich_impresa"
   libraries:                       # TODO(WP2): sostituire con gli ID reali delle librerie nella KB
     - "LIBRARY_1"
 

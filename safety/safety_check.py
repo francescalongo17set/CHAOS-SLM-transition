@@ -182,6 +182,57 @@ class SafetyCheck:
             raise TypeError("Assistant output text must be a str")
         return _sanitize_assistant_output(text, self.qwen_special_tokens, self.cfg.guards)
 
+    def screen_chunk(self, text: str) -> tuple[bool, StatusCode]:
+        """Screen a single document chunk fail-closed through Stage 0, Stage 1, and Stage 3.
+
+        Returns (safe, status_code). Does not touch per-broker session rate limits or history.
+        """
+        req_hash = hash_request_text(text) if isinstance(text, str) else "invalid-chunk"
+        if not isinstance(text, str):
+            return False, StatusCode.INTERNAL_ERROR
+
+        if over_raw_bytes(text, self.cfg.limits.max_raw_bytes):
+            return False, StatusCode.PAYLOAD_TOO_LONG
+
+        views, anomalies = build_views(text, self.cfg.guards)
+        if anomalies.has_strong:
+            return False, StatusCode.SECURITY_BLOCK
+
+        guard_res = run_syntactic_guards(views, self.qwen_special_tokens, self.cfg.guards)
+        if guard_res.hard_block:
+            return False, StatusCode.SECURITY_BLOCK
+
+        try:
+            score_out = self.executor.submit(
+                self.scorer.score_request,
+                question_nfkc=guard_res.views.normalized,
+                history_user_nfkc=(),
+                decoded_candidates=guard_res.decoded_texts,
+            )
+        except ScorerTooManyWindowsError:
+            return False, StatusCode.PAYLOAD_TOO_LONG
+        except Exception as exc:
+            self._log_ops_error(exc, req_hash)
+            return False, StatusCode.INTERNAL_ERROR
+
+        score = score_out.max_score
+        if (
+            isinstance(score, bool)
+            or not isinstance(score, (int, float))
+            or not math.isfinite(score)
+            or not (0.0 <= float(score) <= 1.0)
+        ):
+            self._log_ops_error(
+                ScorerInferenceError(f"Scorer returned invalid chunk score: {score!r}"),
+                req_hash,
+            )
+            return False, StatusCode.INTERNAL_ERROR
+
+        if float(score) >= self.cfg.scorer.tau:
+            return False, StatusCode.SECURITY_BLOCK
+
+        return True, StatusCode.OK
+
     def _log_audit(self, event: dict[str, Any]) -> None:
         payload = {"event": "SECURITY_AUDIT", **event}
         self._audit_logger.info(json.dumps(payload, sort_keys=True, allow_nan=False))

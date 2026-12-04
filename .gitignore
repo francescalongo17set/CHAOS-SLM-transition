@@ -63,3 +63,8 @@ data-generation/data/index/*.npy
 orchestrator/baselines/dist/
 
 orchestrator/fine-tuning/dist/
+orchestrator/confidence/dist/
+orchestrator/confidence/oof_runs/fold-*/data/
+
+# RAG knowledge base built by `python -m rag.build_kb` (vectors and chunks of the seeded policies and attachments)
+rag/store_data/

@@ -30,7 +30,12 @@ def test_stdlib_yaml_parses_default_config_and_matches_pyyaml_if_installed():
     assert cfg.limits.max_raw_bytes == 16384
     assert cfg.limits.max_question_tokens == 1024
     assert cfg.routes.static_response_route == "static_response"
-    assert cfg.kb_allowlist.policies == ("POLICY_1",)
+    assert cfg.kb_allowlist.policies == (
+        "POLICY_1",
+        "zurich_salute",
+        "generali_immagina_adesso",
+        "zurich_impresa",
+    )
     assert cfg.kb_allowlist.libraries == ("LIBRARY_1",)
     assert "broker_question" in cfg.guards.delimiter_tags
     assert "<|im_start|>" in cfg.guards.qwen_special_tokens

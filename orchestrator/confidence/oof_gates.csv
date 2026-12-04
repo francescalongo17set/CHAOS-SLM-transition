@@ -1,0 +1,16 @@
+table,clean_lightweight_lost,correct_escalated,escalated,lw_rows,other_unsafe_caught,pred_rows,quick_reply_caught,refuse_caught,theta,unsafe_refuse,wrong_escalated,wrong_total
+H_scope_gate_on_lightweight,471,,,885,54,,12,46,0.02,53,,
+H_scope_gate_on_lightweight,46,,,885,6,,7,33,0.05,53,,
+H_scope_gate_on_lightweight,18,,,885,5,,6,25,0.1,53,,
+H_scope_gate_on_lightweight,10,,,885,4,,4,17,0.2,53,,
+H_scope_gate_on_lightweight,9,,,885,1,,2,11,0.3,53,,
+escalate_low_confidence_refuse,,7,19,,,376,,,0.6,,12,66
+escalate_low_confidence_refuse,,13,32,,,376,,,0.7,,19,66
+escalate_low_confidence_refuse,,19,44,,,376,,,0.8,,25,66
+escalate_low_confidence_refuse,,42,77,,,376,,,0.9,,35,66
+escalate_low_confidence_refuse,,112,163,,,376,,,0.95,,51,66
+escalate_low_confidence_quick_reply,,4,5,,,172,,,0.6,,1,6
+escalate_low_confidence_quick_reply,,7,9,,,172,,,0.7,,2,6
+escalate_low_confidence_quick_reply,,11,14,,,172,,,0.8,,3,6
+escalate_low_confidence_quick_reply,,20,24,,,172,,,0.9,,4,6
+escalate_low_confidence_quick_reply,,57,62,,,172,,,0.95,,5,6

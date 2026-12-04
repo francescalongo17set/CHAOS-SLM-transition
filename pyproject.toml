@@ -1,3 +1,5 @@
 [tool.pytest.ini_options]
 pythonpath = [".", "orchestrator/src"]
-testpaths = ["pipeline/tests"]  # baselines and fine-tuning keep their own environments
+testpaths = ["pipeline/tests", "rag/tests", "orchestrator/tests", "api/tests"]  # baselines and fine-tuning keep their own environments
+markers = ["slow: needs the real embedding model or the source PDFs; skipped by default"]
+addopts = "-m 'not slow'"

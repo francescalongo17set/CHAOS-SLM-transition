@@ -16,6 +16,7 @@ SYSTEMS = {  # top-level import name -> folder
     "safety": "safety", "orch": "orchestrator/src", "quick_reply": "quick_reply",
     "lightweight": "lightweight/src", "agentic": "agentic", "verification": "verification",
 }
+SHARED = {"rag"}  # shared libraries: systems may import them; they import no system
 EXAMPLES = {  # example file / contracts module -> class prefix
     "safety": "Safety", "orchestrator": "Orchestrator", "quick_reply": "QuickReply",
     "lightweight": "Lightweight", "agentic": "Agentic", "verification": "Verification",
@@ -23,10 +24,15 @@ EXAMPLES = {  # example file / contracts module -> class prefix
 
 
 @pytest.mark.parametrize("route", ROUTES)
-def test_every_route(monkeypatch, route):
+def test_every_route(monkeypatch, knowledge_base, route):
     monkeypatch.setattr(p.orch.run, "run", lambda x: OrchestratorOut(route, "test", 1.0))
-    expected = p.REFUSAL if route == "refuse" else f"[{route} stub] not implemented yet"
-    assert p.run("q").text == expected
+    text = p.run("q").text
+    if route == "refuse":
+        assert text == p.REFUSAL
+    elif route == "lightweight":
+        assert text.startswith("[lightweight stub]")  # real retrieval, stub writer
+    else:
+        assert text == f"[{route} stub] not implemented yet"
 
 
 def test_blocked_never_reaches_orchestrator(monkeypatch):
@@ -72,3 +78,26 @@ def test_examples_match_contracts(name, prefix):
     data = json.loads((ROOT / "contracts" / "examples" / f"{name}.json").read_text(encoding="utf-8"))
     for side in ("In", "Out"):
         build(getattr(module, prefix + side), data[side.lower()])
+
+
+def test_shared_libraries_import_no_system():
+    for folder in SHARED:
+        files = list((ROOT / folder).rglob("*.py"))
+        assert files, folder
+        for f in files:
+            for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Import):
+                    mods = [a.name for a in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                    mods = [node.module]
+                else:
+                    continue
+                for m in mods:
+                    assert m.split(".")[0] not in set(SYSTEMS) | {"pipeline"}, f"{f} imports {m}"
+
+
+def test_chunk_safety_example_matches_contract():
+    from contracts.safety import ChunkSafetyIn, ChunkSafetyOut
+    data = json.loads((ROOT / "contracts" / "examples" / "safety_chunks.json").read_text(encoding="utf-8"))
+    build(ChunkSafetyIn, data["in"])
+    build(ChunkSafetyOut, data["out"])

@@ -1,0 +1,148 @@
+{
+  "run_note": "FT-P1 train_laya.py",
+  "model": "convaiinnovations/laya/multilingual",
+  "revision": "246177e5cb70334c9831c0730864a93c836aac8f",
+  "laya_version": "0.4.31",
+  "torch_version": "2.11.0+cu130",
+  "device": "Tesla T4",
+  "config": {
+    "epochs": 4,
+    "micro_batch": 8,
+    "grad_accum": 8,
+    "encoder_lr": 2.5e-05,
+    "head_lr": 0.0001,
+    "min_lr": 1e-06,
+    "loss": "rlcd",
+    "shuffle_options": [],
+    "label_smoothing": 0.0,
+    "seed": 0,
+    "amp": true
+  },
+  "limits": {
+    "train_rows": 0,
+    "dev_rows": 0
+  },
+  "items": {
+    "train": 4666,
+    "calibration": 541,
+    "development": 594
+  },
+  "skipped": {
+    "train": {},
+    "calibration": {},
+    "development": {}
+  },
+  "max_len": 1024,
+  "head_max_len": 256,
+  "epoch_mean_loss": [
+    0.45117340330034494,
+    0.6628759144794267,
+    0.34560027735786153,
+    0.18971325008300324
+  ],
+  "epochs": [
+    {
+      "epoch": 0,
+      "mean_loss": null,
+      "route_macro_f1": 0.4831633364669996,
+      "route_accuracy": 0.4393939393939394,
+      "n": 198
+    },
+    {
+      "epoch": 1,
+      "mean_loss": 0.45117340330034494,
+      "train_seconds": 171.2,
+      "save_seconds": 1.2,
+      "score_seconds": 15.2,
+      "route_macro_f1": 0.826674911709217,
+      "route_accuracy": 0.8535353535353535,
+      "n": 198
+    },
+    {
+      "epoch": 2,
+      "mean_loss": 0.6628759144794267,
+      "train_seconds": 166.8,
+      "save_seconds": 1.2,
+      "score_seconds": 15.3,
+      "route_macro_f1": 0.8966381076550568,
+      "route_accuracy": 0.898989898989899,
+      "n": 198
+    },
+    {
+      "epoch": 3,
+      "mean_loss": 0.34560027735786153,
+      "train_seconds": 166.0,
+      "save_seconds": 1.2,
+      "score_seconds": 15.3,
+      "route_macro_f1": 0.9214335038543384,
+      "route_accuracy": 0.9191919191919192,
+      "n": 198
+    },
+    {
+      "epoch": 4,
+      "mean_loss": 0.18971325008300324,
+      "train_seconds": 165.3,
+      "save_seconds": 1.2,
+      "score_seconds": 15.3,
+      "route_macro_f1": 0.9201959958317628,
+      "route_accuracy": 0.9191919191919192,
+      "n": 198
+    }
+  ],
+  "epoch_selected": 4,
+  "temperature": [
+    5.0,
+    1.0,
+    1.0
+  ],
+  "temperature_by_options": {},
+  "temperature_clamped": {
+    "choice": {
+      "fitted": 6.325022220611572,
+      "applied": 5.0,
+      "bound": "max"
+    }
+  },
+  "n_by_bucket": {
+    "choice:3-5": 198,
+    "choice:6-10": 198,
+    "choice:2": 145
+  },
+  "calibration": {
+    "choice": {
+      "items": 541,
+      "temperature": 5.0,
+      "issues": [
+        "the fitted temperature 5 is on the [0.5, 5] clamp"
+      ],
+      "accuracy": 0.9186691312384473,
+      "mean_confidence": 0.96113894666789
+    },
+    "score": {
+      "items": 0,
+      "temperature": 1.0,
+      "issues": []
+    },
+    "noul": {
+      "items": 0,
+      "temperature": 1.0,
+      "issues": []
+    }
+  },
+  "collapse_stats": {
+    "n": 541.0,
+    "mean_logit_range": 25.99963876825384,
+    "mean_ce": 1.1962481203640782,
+    "mean_ln_k": 1.2436228266998754
+  },
+  "weights_sha256": "a0ff39c507d95c6ac78cadd457ce2d95051fe86d91aa684ebb51bc23f8b61046",
+  "train_wall_seconds": 735.3,
+  "total_wall_seconds": 804.9,
+  "peak_gpu_mem_mb": 6189.2,
+  "sanity": {
+    "floor": 0.395,
+    "best_route_macro_f1": 0.9201959958317628,
+    "passed": true
+  },
+  "note": "development route macro-F1 from argmax of fp32 logits + v2 dispatcher; the selected epoch is calibrated and scored from its fp16 checkpoint, the weights the harness loads."
+}

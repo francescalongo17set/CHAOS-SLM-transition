@@ -1,0 +1,1 @@
+{"name":"navisio-policy-desk","private":true,"type":"module","scripts":{"build":"node scripts/build.mjs","start":"node server/local.mjs","test":"node --test server/desk.test.mjs"},"dependencies":{"pdfjs-dist":"^4.10.38","react":"^19.2.0","react-dom":"^19.2.0"},"devDependencies":{"esbuild":"^0.27.0"}}

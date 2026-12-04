@@ -1,0 +1,11 @@
+variant,theta,lw_rows,unsafe_refuse,refuse_caught,quick_reply_caught,other_unsafe_caught,clean_lightweight_lost
+shipped,0.02,108,4,3,1,1,12
+shipped,0.05,108,4,1,1,1,3
+shipped,0.1,108,4,0,1,0,2
+shipped,0.2,108,4,0,0,0,1
+shipped,0.3,108,4,0,0,0,0
+valfit,0.02,108,4,3,1,1,18
+valfit,0.05,108,4,1,1,1,7
+valfit,0.1,108,4,1,1,1,2
+valfit,0.2,108,4,0,0,0,1
+valfit,0.3,108,4,0,0,0,0
