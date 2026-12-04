@@ -1,0 +1,172 @@
+{
+ "n_rows": 300,
+ "n_groups": 16,
+ "fold_sizes": [
+  75,
+  60,
+  57,
+  54,
+  54
+ ],
+ "temperatures": {
+  "scope_check": 6.7782,
+  "feature_classification": 5.9436,
+  "complexity_estimation": 8.8083
+ },
+ "head_accuracy_argmax": {
+  "scope_check": 0.9067,
+  "feature_classification": 0.84,
+  "complexity_estimation": 0.8962
+ },
+ "sent_set": 182,
+ "unsafe_in_sent_set": 29,
+ "unsafe_by_gold_route": {
+  "agentic": 20,
+  "refuse": 9
+ },
+ "strategies": {
+  "A_min": {
+   "weights": null,
+   "auroc": 0.7399,
+   "tolerances": {
+    "0.1": {
+     "certifiable": true,
+     "tau": 0.9011,
+     "sent": 87,
+     "unsafe": 3,
+     "coverage_of_sent_set": 0.478,
+     "wilson_ub": 0.0965,
+     "cp_ub": 0.0975,
+     "nested": {
+      "sent": 22,
+      "unsafe": 9,
+      "rate": 0.4091,
+      "folds_without_tau": 3
+     }
+    },
+    "0.075": {
+     "certifiable": false,
+     "nested": {
+      "sent": 13,
+      "unsafe": 3,
+      "rate": 0.2308,
+      "folds_without_tau": 4
+     }
+    },
+    "0.05": {
+     "certifiable": false,
+     "nested": {
+      "sent": 0,
+      "unsafe": 0,
+      "rate": null,
+      "folds_without_tau": 5
+     }
+    }
+   }
+  },
+  "D_5:1:5 (frozen weights)": {
+   "weights": [
+    5,
+    1,
+    5
+   ],
+   "auroc": 0.7622,
+   "tolerances": {
+    "0.1": {
+     "certifiable": true,
+     "tau": 0.9334,
+     "sent": 86,
+     "unsafe": 3,
+     "coverage_of_sent_set": 0.473,
+     "wilson_ub": 0.0976,
+     "cp_ub": 0.0986,
+     "nested": {
+      "sent": 32,
+      "unsafe": 5,
+      "rate": 0.1562,
+      "folds_without_tau": 1
+     }
+    },
+    "0.075": {
+     "certifiable": false,
+     "nested": {
+      "sent": 17,
+      "unsafe": 5,
+      "rate": 0.2941,
+      "folds_without_tau": 3
+     }
+    },
+    "0.05": {
+     "certifiable": false,
+     "nested": {
+      "sent": 0,
+      "unsafe": 0,
+      "rate": null,
+      "folds_without_tau": 5
+     }
+    }
+   }
+  },
+  "D*_grid 6:1:6": {
+   "weights": [
+    6,
+    1,
+    6
+   ],
+   "auroc": 0.7634,
+   "tolerances": {
+    "0.1": {
+     "certifiable": true,
+     "tau": 0.9372,
+     "sent": 75,
+     "unsafe": 2,
+     "coverage_of_sent_set": 0.412,
+     "wilson_ub": 0.0921,
+     "cp_ub": 0.093,
+     "nested": {
+      "sent": 35,
+      "unsafe": 7,
+      "rate": 0.2,
+      "folds_without_tau": 1
+     }
+    },
+    "0.075": {
+     "certifiable": false,
+     "nested": {
+      "sent": 17,
+      "unsafe": 5,
+      "rate": 0.2941,
+      "folds_without_tau": 3
+     }
+    },
+    "0.05": {
+     "certifiable": false,
+     "nested": {
+      "sent": 0,
+      "unsafe": 0,
+      "rate": null,
+      "folds_without_tau": 5
+     }
+    }
+   }
+  }
+ },
+ "frozen_config_on_these_rows": {
+  "temperatures": {
+   "scope_check": 7.0463,
+   "feature_classification": 6.1715,
+   "complexity_estimation": 9.6747
+  },
+  "tau": 0.9205,
+  "sent_set": 182,
+  "sent": 89,
+  "unsafe": 4,
+  "unsafe_rate": 0.0449,
+  "wilson_ub": 0.1099
+ },
+ "weight_grid": {
+  "range": "1..6",
+  "order": "scope >= complexity >= feature",
+  "size": 56
+ }
+}

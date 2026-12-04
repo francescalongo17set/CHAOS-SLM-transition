@@ -1,0 +1,38 @@
+{
+  "model": "Qwen3.5-4B",
+  "condition": "original_model_no_finetuning",
+  "sample_ids": [
+    "qa-000914",
+    "qa-000988",
+    "qa-000957",
+    "qa-001000",
+    "qa-000945",
+    "qa-000954",
+    "qa-000921",
+    "qa-000993",
+    "qa-000992",
+    "qa-000895",
+    "qa-000961",
+    "qa-000998",
+    "qa-000985",
+    "qa-000868",
+    "qa-000964",
+    "qa-000951",
+    "qa-000883",
+    "qa-000932",
+    "qa-000942",
+    "qa-000870",
+    "qa-001544",
+    "qa-000916",
+    "qa-000952",
+    "qa-000946"
+  ],
+  "prompt_rules": "\n\nREGOLE OBBLIGATORIE PER IL JSON:\n1. 'risposta': rispondi alla domanda usando solo le evidenze.\n2. 'fonte': copia una citazione testuale ESATTA dalle evidenze che supporti la risposta.\n   Non inserire mai un chunk_id nel campo 'fonte'.\n   Se servono più citazioni, usa una lista di stringhe.\n3. 'chunk_ids': inserisci gli identificativi dei chunk che contengono le citazioni.\n4. Se le informazioni sono insufficienti, usa 'Non indicato nei documenti.', 'fonte': null e 'chunk_ids': [].\n5. Restituisci soltanto JSON valido.\n",
+  "max_new_tokens": 256,
+  "do_sample": false,
+  "notes": {
+    "qa-000985": "Truncated at 256 tokens; valid at 512",
+    "qa-000957": "Ambiguous coverage tier",
+    "evaluation": "Factual completeness requires human review"
+  }
+}

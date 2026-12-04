@@ -1,12 +1,10 @@
 {
-  "backend": "tokenizers",
   "bos_token": "<bos>",
   "clean_up_tokenization_spaces": false,
   "cls_token": "<bos>",
   "eos_token": "<eos>",
   "extra_0": "<start_of_turn>",
   "extra_1": "<end_of_turn>",
-  "is_local": true,
   "local_files_only": false,
   "mask_token": "<mask>",
   "max_length": 48,
@@ -24,7 +22,7 @@
   "sep_token": "<eos>",
   "spaces_between_special_tokens": false,
   "stride": 0,
-  "tokenizer_class": "TokenizersBackend",
+  "tokenizer_class": "PreTrainedTokenizerFast",
   "truncation_side": "right",
   "truncation_strategy": "longest_first",
   "unk_token": "<unk>"
