@@ -14,4 +14,6 @@ def run(x: LightweightIn) -> LightweightOut:
     retrieval, _trace = gather(x.question, decide, Scope(owner=x.context.user_id, policy=x.context.selected_policy))
     sources = [Source("att:" + h.chunk_id, h.text) for h in retrieval.attachment_hits] \
         + [Source("kb:" + h.chunk_id, h.text) for h in retrieval.kb_hits]
+    if not sources:  # stub rule: nothing retrieved = nothing to write from. The real writer will use lightweight.src.abstain.is_abstention on its output
+        return LightweightOut(Answer("Non indicato nei documenti."), abstained=True)
     return LightweightOut(Answer(f"[lightweight stub] answer writer not implemented yet ({len(sources)} passages retrieved)", sources))

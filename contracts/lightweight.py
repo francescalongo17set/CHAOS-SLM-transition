@@ -13,3 +13,4 @@ class LightweightIn:
 @dataclass(frozen=True)
 class LightweightOut:
     answer: Answer
+    abstained: bool = False  # True when the system could not answer for lack of context: the pipeline then asks for clarification

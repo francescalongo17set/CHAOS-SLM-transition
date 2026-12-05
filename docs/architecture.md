@@ -41,7 +41,7 @@ The question that safety returns (sanitised) and the context it returns are the 
 | `agentic` | complex, or a sensitive feature (`ibip_screening`, `client_drafting`), or a lightweight prediction with confidence at or below tau | Multi-step agent (stub) |
 | `safety` (pseudo-route) | the safety check blocked the question | Fixed message from safety |
 
-`clarification` existed in dataset v1 and was removed in v2 (the agent is expected to gather missing information itself). Nothing implements that yet.
+`clarification` existed in dataset v1 and was removed in v2 (the agent is expected to gather missing information itself). The ask-for-clarification **tool** (`clarification/`) is not a route: any system can set `abstained=True` on its output (`LightweightOut`, `AgenticOut`). The pipeline then skips verification and answers with a fixed Italian message that asks for a PDF and/or more detail (status `clarification`). The user's reply arrives as a normal question; the pipeline reads the history (assistant turns with status `clarification`) and rewrites the question as the original plus `Contesto aggiuntivo: <replies>`. After 2 requests (`clarification.run.MAX_ROUNDS`) a further abstention ends the turn as `unanswered`. The lightweight stub abstains when retrieval returns nothing; the real writer's abstention is detected by `lightweight/src/abstain.py` (`is_abstention`: the "Non indicato nei documenti." JSON of run B, checked against its saved test predictions). Every abstention asks, including questions the documents simply do not answer: the SLM cannot tell the two apart.
 
 ## Contracts (`contracts/`)
 

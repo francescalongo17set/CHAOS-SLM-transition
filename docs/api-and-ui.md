@@ -59,7 +59,7 @@ Invalid body: 400 `{"error": "Invalid question or context"}`. `KnowledgeBaseMiss
 | `safety` | `safety` | `refused` |
 
 - `verification` is `not_applicable` for `safety`, `refuse`, `quick_reply`; otherwise **`unavailable`** while `VERIFICATION_LIVE = False` (flip it when verification really checks answers; reporting "passed" now would be a lie).
-- The UI schema also knows the statuses `clarification` and `unanswered`; **the backend never produces them**.
+- Status `clarification` (route stays that of the abstaining system, `verification: not_applicable`): the system abstained and the user is asked for a PDF and/or more detail. Status `unanswered`: the second request got no answer either. Both are fixed Italian texts (`clarification/run.py`). `history` items may carry `status`; the backend uses only `clarification` to recognise a reply. The UI shows an "Aggiungi PDF" button on a pending clarification; a reply with only a PDF sends the text "Ho aggiunto il documento «nome.pdf».".
 - Source ids: `kb:zurich_salute_p012_c03` becomes `documentId = zurich_salute`, `sectionId = zurich_salute_p012_c03` (regex `_CHUNK`). Attachment ids (`att:`) map the same way.
 
 ### Security model
