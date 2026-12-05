@@ -7,6 +7,13 @@ def stub_router(monkeypatch):
     monkeypatch.setenv("ORCH_BACKEND", "stub")
 
 
+@pytest.fixture(autouse=True)
+def stub_writer(request, monkeypatch):
+    """Tests do not call the Modal answer writer (no key, no network, no cost), except those marked `live`."""
+    if "live" not in request.keywords:
+        monkeypatch.setenv("LIGHTWEIGHT_BACKEND", "stub")
+
+
 @pytest.fixture
 def knowledge_base(tmp_path, monkeypatch):
     """Fake embedder, temporary store, two seeded policy chunks."""
