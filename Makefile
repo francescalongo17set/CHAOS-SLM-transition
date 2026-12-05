@@ -6,6 +6,11 @@
 #   make model   # downloads the router weights from Hugging Face (650 MB, sha256 checked)
 #   make dev     # backend :8000 + UI :3000, then open http://localhost:3000   (Ctrl-C stops both)
 # No router weights? `make stub` runs the same stack with a fixed fake router. Full guide: docs/running-locally.md
+# Everything in .env (git-ignored, template .env.example) becomes an environment variable of every command below.
+ifneq (,$(wildcard .env))
+include .env
+export $(shell sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' .env)
+endif
 VENV    := .venv
 PY      := $(VENV)/bin/python
 PYTHON  ?= python3.11
@@ -16,11 +21,14 @@ HF_REPO ?= antoniop-dev/laya-ft-multilingual-a
 HF_REV  ?= e144dc592b3cffc653104599ae452eb59aeaf2d3
 export PYTHONPATH := .:orchestrator/src
 
-.PHONY: help setup kb dev stub backend backend-stub frontend model install test check-kb
+.PHONY: help setup kb data data-push e2e dev stub backend backend-stub frontend model install test check-kb
 
 help:
 	@echo "make setup         one-off: .venv + pinned Python deps (requirements-lock.txt) + npm ci"
 	@echo "make kb            one-off: build the knowledge base (downloads bge-m3, about 2.5 min)"
+	@echo "make data          fetch the datasets and the built knowledge base from Hugging Face (pinned in .env)"
+	@echo "make data-push     upload them to Hugging Face and pin the new revisions in .env (needs a write token)"
+	@echo "make e2e Q=\"...\"   one question through the whole hosted flow; prints answer, citations and the link of each hosted part"
 	@echo "make dev           backend (real router) + UI, Ctrl-C stops both"
 	@echo "make stub          same, but with the stub router (no model needed)"
 	@echo "make backend       only the API on :8000   (backend-stub: stub router); tau tuner at /tuner"
@@ -29,9 +37,11 @@ help:
 	@echo "make install       npm ci for the UI"
 	@echo "make test          Python tests + UI tests"
 
-# Guard used by every target that starts the backend. Fails early, with the fix, instead of starting a backend whose lightweight route cannot answer.
+# Guard used by every target that starts the backend. First syncs the knowledge base to the revision pinned in .env (Hugging Face);
+# offline, it falls back to the local copy. Fails early, with the fix, instead of starting a backend whose lightweight route cannot answer.
 check-kb:
-	@test -f "$(KB)" || { echo "Knowledge base not built ($(KB)): run 'make kb'"; exit 1; }
+	@DATA_KB_DIR="$(dir $(KB))" $(PY) mlops/data.py pull kb || echo "!! could not fetch the knowledge base from Hugging Face; using the local one"
+	@test -f "$(KB)" || { echo "Knowledge base missing ($(KB)): run 'make data' (download) or 'make kb' (build)"; exit 1; }
 
 # One-off: create .venv (if missing), install the pinned Python packages, then the UI's. Safe to re-run.
 setup:
@@ -44,6 +54,18 @@ setup:
 # One-off (re-run only if the chunker or embedder changes): parse + chunk + embed the seeded PDFs into rag/store_data/ (git-ignored).
 kb:
 	$(PY) -m rag.build_kb
+
+# Datasets and the built knowledge base: Hugging Face <-> local folders. Repos, folders and pinned revisions live in .env (.env.example).
+data:
+	$(PY) mlops/data.py pull
+
+data-push:
+	$(PY) mlops/data.py push
+
+# One question through the whole hosted flow (router, embedder, answer writer on Modal; knowledge base from Hugging Face): make e2e Q="..."
+e2e:
+	@test -n "$(Q)" || { echo 'usage: make e2e Q="your question"'; exit 1; }
+	$(PY) mlops/e2e.py "$(Q)"
 
 # Real router + real knowledge base + UI. Stops early if the weights are missing (make model) or the KB is (make kb).
 dev:

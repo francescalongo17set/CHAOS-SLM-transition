@@ -14,6 +14,13 @@ def stub_writer(request, monkeypatch):
         monkeypatch.setenv("LIGHTWEIGHT_BACKEND", "stub")
 
 
+@pytest.fixture(autouse=True)
+def fake_embedder(request, monkeypatch):
+    """Tests never call the hosted embedder (the default) or load bge-m3; the `slow` ones build the real one themselves."""
+    if "slow" not in request.keywords:
+        monkeypatch.setenv("RAG_EMBEDDER", "fake")
+
+
 @pytest.fixture
 def knowledge_base(tmp_path, monkeypatch):
     """Fake embedder, temporary store, two seeded policy chunks."""
