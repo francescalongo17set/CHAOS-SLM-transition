@@ -6,6 +6,8 @@ Step-by-step setup is in [running-locally.md](running-locally.md). This page is 
 
 | Command | What it does |
 |---|---|
+| `make setup` | One-off: `.venv`, the pinned Python packages (`requirements-lock.txt`) and the UI's npm packages. |
+| `make kb` | One-off: build the knowledge base from the tracked PDFs into `rag/store_data/` (embeds with the configured `RAG_EMBEDDER`; with `bge` it downloads bge-m3, about 2.5 min). |
 | `make dev` | Backend (real router) on :8000 and UI on :3000. Ctrl-C stops both. Stops early if the router weights are missing. |
 | `make stub` | Same with `ORCH_BACKEND=stub` (every question routes to lightweight; no checkpoint needed). |
 | `make backend`, `make backend-stub` | Only the API. They set `NAVISIO_TUNER=1`, so the tau tuner is served at `/tuner`. |
@@ -15,9 +17,9 @@ Step-by-step setup is in [running-locally.md](running-locally.md). This page is 
 | `make e2e Q="..."` | One question through the whole hosted flow (router, embedder and answer writer on Modal, knowledge base from Hugging Face). Needs the URLs and keys in `.env`. |
 | `make update-check`, `make update` | Compare every pinned Hugging Face asset with its latest revision. `update-check` only reports; `update` also rewrites every reference. See [Pinned Hugging Face assets](#pinned-hugging-face-assets). |
 | `make install` | `npm ci` in the UI. |
-| `make test` | `pytest -q api` and the UI tests. (The full Python suite is plain `pytest -q`.) |
+| `make test` | The full Python suite (`pytest -q`) and the UI tests. |
 
-The Makefile uses `.venv/bin/python` and exports `PYTHONPATH=.:orchestrator/src`.
+The Makefile uses `.venv/bin/python` and exports `PYTHONPATH=.:orchestrator/src`. Everything in `.env` (git-ignored, template `.env.example`) becomes an environment variable of every `make` command.
 
 ## Environment variables
 
@@ -27,7 +29,9 @@ The Makefile uses `.venv/bin/python` and exports `PYTHONPATH=.:orchestrator/src`
 | `ORCH_MODEL_DIR` | `orch/model.py` | Checkpoint folder (default: the local training run) |
 | `NAVISIO_TAU` | `orch/confidence.py` | tau at start-up, a number in [0, 1] (`0` = confidence override off). Unset = `confidence.json` (0.68) |
 | `NAVISIO_TUNER` | `api/app.py` | `1` = serve the tau tuner (`/tuner`, `/tuner/*`), which can also change tau live. No authentication: dev only |
-| `RAG_EMBEDDER` | `rag/embedding` | `bge` (default) or `fake` |
+| `RAG_EMBEDDER` | `rag/embedding` | `modal` (default: bge-m3 hosted by `mlops/serve_embedder.py`; needs `EMBED_URL` and `EMBED_API_KEY`), `bge` (bge-m3 in the backend process) or `fake` (tests) |
+| `EMBED_URL`, `EMBED_API_KEY`, `EMBED_BATCH`, `EMBED_TIMEOUT_S` | `rag/embedding/remote.py` | The hosted embedder: URL printed by `modal deploy`, the `VLLM_API_KEY` secret, texts per request (32), seconds to wait (300; the first call after idle is a cold start) |
+| `LIGHTWEIGHT_BACKEND`, `LIGHTWEIGHT_URL`, `LIGHTWEIGHT_API_KEY`, `LIGHTWEIGHT_MODEL` | `lightweight/src/run.py` | The answer writer: `modal` (default; hosted by `mlops/serve_modal.py`, needs the URL and the key) or `stub` (placeholder text, no network). Model name defaults to `lightweight-writer` |
 | `RAG_STORE_DIR` | `rag/config.py`, `rag/kb.py` | Store folder (default `rag/store_data`). `base/` holds the seeded policies; `attachments/` holds every user's private library (PDF passages and vectors, no original files). Back it up and delete it with the same care as user data. |
 | `HF_TOKEN` | `mlops/*.py` | Hugging Face token: read access to the private repos for `make data` and `make update`, write access for `make data-push` |
 | `DATA_<NAME>_REPO`, `_DIR`, `_IGNORE`, `_REV` | `mlops/transfer_data.py` | Per dataset (`KB`, `ROUTER`, `WRITER`, `GOLDEN`): Hub repo, local folder, excluded globs, pinned commit. Template and committed pins: `.env.example`; `.env` (git-ignored) overrides it |
@@ -78,7 +82,7 @@ The manual GitHub workflow `update-assets` (`.github/workflows/update-assets.yml
 
 ## Repository hygiene
 
-- The weights and the knowledge base are not in git; a new machine runs `make model` (downloads the checkpoint from Hugging Face) and `python -m rag.build_kb`. The two seeded PDFs are in git.
+- The weights and the knowledge base are not in git; a new machine runs `make model` (downloads the checkpoint from Hugging Face) and `make data` (the knowledge base and datasets, pinned on Hugging Face) or `python -m rag.build_kb`. The two seeded PDFs are in git.
 - `ui/navisio-policy-desk/dist/` is committed (generated). Rebuild before committing UI changes.
 - Branches: feature branches merge into `main` through pull requests (`feature/...`). Old experiment branches remain on origin (`orchestrator-jev` and `safety-check` are superseded by `feat/safety-check`, which is unmerged).
 - User-facing fixed messages (refusal, service unavailable, upload not available) are Italian; the UI's own labels are English.
