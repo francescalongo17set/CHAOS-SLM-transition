@@ -42,7 +42,7 @@ help:
 # Guard used by every target that starts the backend. First syncs the knowledge base to the revision pinned in .env (Hugging Face);
 # offline, it falls back to the local copy. Fails early, with the fix, instead of starting a backend whose lightweight route cannot answer.
 check-kb:
-	@DATA_KB_DIR="$(dir $(KB))" $(PY) mlops/data.py pull kb || echo "!! could not fetch the knowledge base from Hugging Face; using the local one"
+	@DATA_KB_DIR="$(dir $(KB))" $(PY) mlops/transfer_data.py pull kb || echo "!! could not fetch the knowledge base from Hugging Face; using the local one"
 	@test -f "$(KB)" || { echo "Knowledge base missing ($(KB)): run 'make data' (download) or 'make kb' (build)"; exit 1; }
 
 # One-off: create .venv (if missing), install the pinned Python packages, then the UI's. Safe to re-run.
@@ -59,10 +59,10 @@ kb:
 
 # Datasets and the built knowledge base: Hugging Face <-> local folders. Repos, folders and pinned revisions live in .env (.env.example).
 data:
-	$(PY) mlops/data.py pull
+	$(PY) mlops/transfer_data.py pull
 
 data-push:
-	$(PY) mlops/data.py push
+	$(PY) mlops/transfer_data.py push
 
 # Pinned model/dataset revisions vs the latest on Hugging Face; `make update` rewrites every reference.
 update-check:

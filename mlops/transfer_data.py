@@ -1,7 +1,7 @@
 """Publish the datasets to the Hugging Face Hub and fetch them back, pinned to a commit.
 
-    python mlops/data.py push [name ...]   upload the folder to a private dataset repo, write DATA_<NAME>_REV into .env
-    python mlops/data.py pull [name ...]   download the pinned revision into the folder
+    python mlops/transfer_data.py push [name ...]   upload the folder to a private dataset repo, write DATA_<NAME>_REV into .env
+    python mlops/transfer_data.py pull [name ...]   download the pinned revision into the folder
 
 Every value (repos, folders, revisions, token) comes from .env, see .env.example. No names = all of DATA_NAMES.
 """

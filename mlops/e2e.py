@@ -18,9 +18,9 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "orchestrator" / "src"), str(ROOT / "mlops")]  # the Makefile's PYTHONPATH, plus data.py
+sys.path[:0] = [str(ROOT), str(ROOT / "orchestrator" / "src"), str(ROOT / "mlops")]  # the Makefile's PYTHONPATH, plus transfer_data.py
 
-import data  # noqa: E402  (mlops/data.py)
+import transfer_data as data  # noqa: E402
 
 data.load_env()
 os.environ.update(ORCH_BACKEND="modal", RAG_EMBEDDER="modal", LIGHTWEIGHT_BACKEND="modal")  # this test is always the hosted flow

@@ -79,7 +79,7 @@ def leftovers(root: Path, olds: list[str]) -> list[str]:
 def main() -> None:
     write = "--write" in sys.argv[1:]
     sys.path.insert(0, str(ROOT / "mlops"))
-    import data  # noqa: E402
+    import transfer_data as data  # noqa: E402
     from huggingface_hub import HfApi  # noqa: E402
 
     data.load_env()  # HF_TOKEN for the private repos; in CI it is already in the environment
