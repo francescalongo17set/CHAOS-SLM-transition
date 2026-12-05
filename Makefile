@@ -86,5 +86,5 @@ install:
 
 # Python tests (stub router, toy embedder: no model needed) and UI tests.
 test:
-	$(PY) -m pytest -q api
+	$(PY) -m pytest -q
 	cd ui/navisio-policy-desk && npm test
