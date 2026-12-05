@@ -46,7 +46,7 @@ Limits: logs go to stdout only, nothing is stored, and the **question text is lo
 
 | Where | Run | What |
 |---|---|---|
-| `pipeline/tests`, `rag/tests`, `orchestrator/tests`, `api/tests` | `pytest -q` from the root | 78 tests, with the stub router and the fake embedder, no model needed. `pyproject.toml` sets `pythonpath` and deselects `slow`. |
+| `pipeline/tests`, `rag/tests`, `orchestrator/tests`, `api/tests` | `pytest -q` from the root | About 125 tests, with the stub router and the fake embedder, no model needed. `pyproject.toml` sets `pythonpath` and deselects `slow`. |
 | `-m slow` | `pytest -m slow` | 6 tests: the real router and embedder, the chunker parity check against the data build (needs the PDFs). |
 | `ui/navisio-policy-desk` | `npm test` | 6 Node tests for the proxy |
 | `orchestrator/baselines`, `orchestrator/fine-tuning`, `orchestrator/confidence` | their own folders | Own environments; not run by the root `pytest` |
@@ -55,7 +55,7 @@ The architecture test (`pipeline/tests/test_pipeline.py`) fails if a system impo
 
 ## CI (`.github/workflows/tests.yml`)
 
-On every push and pull request: Python 3.11, `pip install pytest numpy pymupdf fastapi httpx python-multipart`, `pytest -q`. It does **not** run: the UI tests, the UI build, the slow tests, the experiment folders, or anything with the real model or the real knowledge base. A broken UI or a regression visible only with the real router passes CI.
+On every push and pull request: Python 3.11, `pip install pytest numpy pymupdf fastapi httpx python-multipart` (a subset of `requirements.txt`: no `laya`, torch or sentence-transformers), `pytest -q`. It does **not** run: the UI tests, the UI build, the slow tests, the experiment folders, or anything with the real model or the real knowledge base. A broken UI or a regression visible only with the real router passes CI.
 
 ## Repository hygiene
 

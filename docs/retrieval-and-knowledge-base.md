@@ -18,7 +18,7 @@ A chunk (`contracts/rag.py`) has `chunk_id` = `{doc_id}_p{page:03d}_c{n:02d}`, `
 
 ## The knowledge base
 
-- Seeded policies (`SEEDED` in `rag/build_kb.py`): **Zurich Salute** (164 chunks) and **Generali Immagina Adesso** (319 chunks). Allianz and Italiana R&I+ have no chunker configuration and are not seeded. **Zurich Impresa is deliberately left out**: it is the held-out test document of the data build.
+- Seeded policies (`SEEDED` in `rag/build_kb.py`): **Zurich Salute** (164 chunks) and **Generali Immagina Adesso** (319 chunks). Allianz and Italiana R&I+ have no chunker configuration and are not seeded. **Zurich Impresa is deliberately left out** of the knowledge base: it is the held-out test document of the data build. Its PDF is tracked in `data-generation/data/raw/` only so that anyone can try the private-library upload with it.
 - Build: `python -m rag.build_kb` (reads the two seeded PDFs under `data-generation/data/raw/`, which are tracked in git and checked against their sha256; downloads bge-m3 the first time; about 2.5 minutes on a laptop). Rebuild only if the chunker or the embedder changes.
 - Without a built KB, retrieval raises `KnowledgeBaseMissing`; the API answers 503 with the Italian "service unavailable" message, and `warmup()` only logs a warning at start-up.
 - Toy store for wiring tests: `RAG_EMBEDDER=fake RAG_STORE_DIR=/tmp/navisio-store python -m rag.build_kb` (the same two variables must be set when starting the server). Retrieved passages are meaningless then.
