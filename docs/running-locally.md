@@ -49,7 +49,13 @@ If you use the toy store, the same two variables must be set in the terminal tha
 
 ## 3. Router checkpoint (once)
 
-The router is the fine-tuned Laya. Its weights are not in git; on the owner's machine they sit in `orchestrator/fine-tuning/runs/laya/laya-ft-multilingual-a/checkpoint/` (sha256 `d0f3f358...`, checked at load). Loading it makes `laya` rewrite `tokenizer/tokenizer_config.json` inside the folder, and that file is tracked in git. Serve from a copy of the small files instead:
+The router is the fine-tuned Laya. Its weights (644 MB) are not in git. They are public on Hugging Face: [`antoniop-dev/laya-ft-multilingual-a`](https://huggingface.co/antoniop-dev/laya-ft-multilingual-a), pinned in the Makefile (`HF_REV`). No account or token is needed. Run:
+
+```bash
+make model
+```
+
+It downloads the checkpoint to `~/navisio-models/laya-ft-multilingual-a` and checks its sha256 (`d0f3f358...`, also checked at load). If the training run is on your machine (`orchestrator/fine-tuning/runs/laya/.../checkpoint/`), `make model` copies from there instead. Loading the checkpoint makes `laya` rewrite `tokenizer/tokenizer_config.json` inside the folder, which is tracked in git for the training run, so never serve from the tracked folder. By hand, from a local training run:
 
 ```bash
 SRC="$PWD/orchestrator/fine-tuning/runs/laya/laya-ft-multilingual-a/checkpoint"

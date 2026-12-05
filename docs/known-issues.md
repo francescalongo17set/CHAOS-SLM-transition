@@ -54,7 +54,7 @@ Severity: **P0** the product cannot be used without it; **P1** results cannot be
 
 | # | Issue | Detail |
 |---|---|---|
-| 27 | **Model weights, PDFs and the KB are not in git** | A new machine needs the checkpoint, the PDFs and a 2.5-minute KB build. Hugging Face upload of the checkpoint is planned. Loading the checkpoint rewrites a tracked tokenizer file (workaround: serve from a copy, `make model`). |
+| 27 | **PDFs and the KB are not in git** | A new machine needs the PDFs and a 2.5-minute KB build. The router checkpoint is public on Hugging Face (`antoniop-dev/laya-ft-multilingual-a`, `make model` downloads it). Loading a checkpoint rewrites a tracked tokenizer file in the training-run folder, so serve from `~/navisio-models/`. |
 | 28 | **Generated UI bundle is committed** | → #29 |
 | 29 | **CI covers little** | → #30 |
 | 30 | **Stale material** | `orchestrator/fine-tuning` plans and code are partly on dataset v1 and its HANDOFF says Laya fine-tuning had not started; Kev-0.8B and Kev-4B fine-tuning never ran in full. `orchestrator-jev` and `safety-check` branches are superseded. `lightweight/baselines/` and `lightweight/fine-tuning/` are empty. `ui/app.py` and `mlops/*` are stubs. `ui/navisio-policy-desk/README.md` is three lines. |
