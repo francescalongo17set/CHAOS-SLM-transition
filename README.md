@@ -10,7 +10,7 @@ Last updated: 4 Dec 2026. Documentation index: [docs/README.md](docs/README.md).
 
 ## Pipeline
 
-Each system has its own folder and one entry point `run(XIn) -> XOut`, typed in `contracts/`. See [docs/pipeline.md](docs/pipeline.md) and [CONTRIBUTING.md](CONTRIBUTING.md). The orchestrator (fine-tuned Laya router, confidence and dispatcher) and the RAG retrieval are real; safety, quick reply, the answer writer, agentic and verification are stubs. To run everything locally, see [docs/running-locally.md](docs/running-locally.md).
+Each system has its own folder and one entry point `run(XIn) -> XOut`, typed in `contracts/`. See [docs/pipeline.md](docs/pipeline.md) and [CONTRIBUTING.md](CONTRIBUTING.md). The orchestrator (fine-tuned Laya router, confidence and dispatcher) and the RAG retrieval are real; safety, quick reply, the answer writer, agentic and verification are stubs. To run everything locally: `make setup && make kb && make model && make dev`, details in [docs/running-locally.md](docs/running-locally.md).
 
 ## Repository layout
 

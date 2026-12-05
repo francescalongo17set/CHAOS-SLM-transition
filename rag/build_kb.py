@@ -1,7 +1,8 @@
 """Seed the knowledge base: python -m rag.build_kb [--raw DIR]
 
 Parses and chunks the seeded policy PDFs, embeds the chunks and rewrites rag/store_data/base/.
-Zurich Impresa is NOT seeded: it is the held-out test document of the data build and is used to test the RAG.
+Zurich Impresa is NOT seeded: it is the held-out test document of the data build and is used to test the RAG
+(its PDF is tracked in git so the private-library upload can be tried with it).
 Allianz Periodical4Life and Italiana R&I+ are not seeded either: they have no chunker configuration."""
 import argparse
 import hashlib

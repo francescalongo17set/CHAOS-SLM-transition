@@ -1,0 +1,6 @@
+# Everything needed to run the backend, the real router and the tests. Exact versions: requirements-lock.txt.
+-r rag/requirements.txt
+-r api/requirements.txt
+laya==0.4.31  # router library (pulls torch and transformers)
+huggingface_hub  # make model (orchestrator/scripts/fetch_model.py)
+pytest

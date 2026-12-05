@@ -118,3 +118,17 @@ def test_selected_policy_limits_the_answer_sources(client, monkeypatch):
 
 def test_policies_list_has_page_counts(client):
     assert client.get("/policies").json()["policies"][0]["pages"] == 2
+
+
+IMPRESA = "ZURICH-Zurich_Impresa-SET_INFORMATIVO-8435ac.pdf"
+
+
+def test_tracked_impresa_pdf_uploads(client):
+    """The Zurich Impresa PDF in git is the document to try the upload with: it is the pinned edition and the library accepts it."""
+    import hashlib, json
+    from rag.build_kb import DEFAULT_RAW
+    data = (DEFAULT_RAW / IMPRESA).read_bytes()
+    env = json.loads((DEFAULT_RAW.parent / "logs" / "env.json").read_text(encoding="utf-8"))
+    assert hashlib.sha256(data).hexdigest() == env["pdfs"][IMPRESA]
+    r = upload(client, data, name=IMPRESA)
+    assert r.status_code == 201 and r.json()["passages"] > 0

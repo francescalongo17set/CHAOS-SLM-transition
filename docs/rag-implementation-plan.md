@@ -26,7 +26,7 @@ Extract the RAG pipeline used to build the synthetic data (`data-generation/data
 | Retrieval, stage 2 | `gather(question, decide, scope, max_extra=2)`. `decide(question, hits_so_far) -> Decision(need_more, query)` is injected, so `rag` never runs a model. The writer SLM is the real decider later (stub for now). Each extra query runs the same two-round retrieval. Stops on: `need_more` false, repeated query (case-insensitive, trimmed), no new chunk, or 2 extra rounds. Hits are deduped by `chunk_id`, first-seen order, with a `step` field (0 = stage 1). The trace `(step, query, n_new_hits)` goes to the log only. |
 | Lightweight | `lightweight/src/run.py` calls `gather` with a stub `decide` that never asks for more. `Answer.sources` = attachment hits then KB hits, each ordered by step, ids prefixed `att:` and `kb:`, `Source.text` = chunk text. The answer writer stays a stub. No change to `Answer` or `LightweightOut`. |
 | Agentic | Untouched. It can call the same API later. |
-| Seeding | `python -m rag.build_kb` parses and chunks Zurich Salute and Generali Immagina Adesso from `data-generation/data/raw/` into `base/`. **Zurich Impresa is left out: it is the held-out test document.** Allianz and Italiana R&I+ have no chunker config and are not seeded. `pipeline.run` fails with a clear message if the store is missing. |
+| Seeding | `python -m rag.build_kb` parses and chunks Zurich Salute and Generali Immagina Adesso from `data-generation/data/raw/` into `base/`. **Zurich Impresa is left out: it is the held-out test document** (its PDF is tracked so the upload can be tried with it). Allianz and Italiana R&I+ have no chunker config and are not seeded. `pipeline.run` fails with a clear message if the store is missing. |
 | data-generation | Untouched (historical, reproducible build). |
 | Dependencies | `rag` core needs only numpy. PyMuPDF and sentence-transformers are lazy imports behind an optional `rag` extra in `pyproject.toml`. CI keeps installing `pytest` (+ numpy). |
 
@@ -64,7 +64,7 @@ Each step folder depends only on `contracts/rag.py` and `config.py`, never on a 
 ## Tests
 
 - CI (default): fake embedder, each step alone, store add/delete/reload and model-mismatch refusal, owner scoping, both retrieval rounds, `gather` stop rules with a scripted `decide`, import rule, `pipeline.run` with a generated PDF and the stub safety (sources prefixed `att:` and `kb:`).
-- `slow` marker (skipped by default): real bge-m3 retrieval, and the chunker parity test, which reproduces the 1,019 chunks of `data-generation/data/chunks/chunks.jsonl` from the three PDFs (skipped when the git-ignored PDFs are absent). Parity runs on all three PDFs because it only checks the chunker; Zurich Impresa is excluded from the KB, not from this check.
+- `slow` marker (skipped by default): real bge-m3 retrieval, and the chunker parity test, which reproduces the 1,019 chunks of `data-generation/data/chunks/chunks.jsonl` from the three PDFs (skipped when a PDF is absent; the three are now tracked, Allianz and Italiana R&I+ are not). Parity runs on all three PDFs because it only checks the chunker; Zurich Impresa is excluded from the KB, not from this check.
 
 ## Open points and risks
 
