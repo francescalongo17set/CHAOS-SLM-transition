@@ -16,13 +16,16 @@ ENV = ROOT / ".env"
 
 
 def load_env() -> None:
-    """Fill os.environ from .env (real environment variables win). No python-dotenv: this is all we need."""
-    if not ENV.is_file():
-        return
-    for line in ENV.read_text().splitlines():
-        key, sep, value = line.partition("=")
-        if sep and not key.lstrip().startswith("#"):
-            os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+    """Fill os.environ from .env (real environment variables win). No python-dotenv: this is all we need.
+    The *_REV pins in the committed .env.example are the default, so a fresh clone fetches the same revisions."""
+    for path, only_pins in ((ENV, False), (ROOT / ".env.example", True)):
+        if not path.is_file():
+            continue
+        for line in path.read_text().splitlines():
+            key, sep, value = line.partition("=")
+            key, value = key.strip(), value.strip().strip("\"'")
+            if sep and not key.startswith("#") and (not only_pins or (key.endswith("_REV") and value)):
+                os.environ.setdefault(key, value)
 
 
 def set_env(key: str, value: str) -> None:

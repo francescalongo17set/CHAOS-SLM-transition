@@ -21,13 +21,15 @@ HF_REPO ?= antoniop-dev/laya-ft-multilingual-a
 HF_REV  ?= e144dc592b3cffc653104599ae452eb59aeaf2d3
 export PYTHONPATH := .:orchestrator/src
 
-.PHONY: help setup kb data data-push e2e dev stub backend backend-stub frontend model install test check-kb
+.PHONY: help setup kb data data-push update-check update e2e dev stub backend backend-stub frontend model install test check-kb
 
 help:
 	@echo "make setup         one-off: .venv + pinned Python deps (requirements-lock.txt) + npm ci"
 	@echo "make kb            one-off: build the knowledge base (downloads bge-m3, about 2.5 min)"
 	@echo "make data          fetch the datasets and the built knowledge base from Hugging Face (pinned in .env)"
 	@echo "make data-push     upload them to Hugging Face and pin the new revisions in .env (needs a write token)"
+	@echo "make update-check   report which pinned Hugging Face assets have a newer revision"
+	@echo "make update         same, and rewrite every reference to the latest revision (the GitHub workflow update-assets does this)"
 	@echo "make e2e Q=\"...\"   one question through the whole hosted flow; prints answer, citations and the link of each hosted part"
 	@echo "make dev           backend (real router) + UI, Ctrl-C stops both"
 	@echo "make stub          same, but with the stub router (no model needed)"
@@ -61,6 +63,13 @@ data:
 
 data-push:
 	$(PY) mlops/data.py push
+
+# Pinned model/dataset revisions vs the latest on Hugging Face; `make update` rewrites every reference.
+update-check:
+	$(PY) mlops/update_assets.py
+
+update:
+	$(PY) mlops/update_assets.py --write
 
 # One question through the whole hosted flow (router, embedder, answer writer on Modal; knowledge base from Hugging Face): make e2e Q="..."
 e2e:
