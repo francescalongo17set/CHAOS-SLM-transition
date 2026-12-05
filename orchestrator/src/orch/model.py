@@ -3,7 +3,7 @@
 predict(state) -> {head: {label: prob}} for the three heads. The probabilities are what `laya` returns: the checkpoint's
 temperatures are already applied, exactly as in the logs the confidence work was fitted on.
 
-Backends (env ORCH_BACKEND): "laya" (default, needs the `laya` package, torch and the checkpoint) or "stub" (fixed
+Backends (env ORCH_BACKEND): "laya" (default, needs the `laya` package, torch and the checkpoint), "modal" (the same model hosted by mlops/serve_router.py) or "stub" (fixed
 answer, no dependencies; used by the tests). The checkpoint folder is ORCH_MODEL_DIR, default the local training run;
 the weights are not in git and are checked against their sha256 at load time.
 
@@ -12,6 +12,7 @@ file is tracked in git for the training run; run `git checkout` on it or point O
 import hashlib
 import json
 import os
+import urllib.request
 from pathlib import Path
 
 from orch.questions import QIDS, laya_questions
@@ -71,6 +72,24 @@ class LayaModel:
         return {qid: {k: float(v) for k, v in answers[qid]["probabilities"].items()} for qid in QIDS}
 
 
+class RemoteModel:
+    """The same router hosted on Modal (mlops/serve_router.py). Env: ORCH_URL, ORCH_API_KEY. Raises on any HTTP or network error."""
+    name = "laya-ft-multilingual-a@modal"
+    TIMEOUT_S = 300  # the first call after idle waits for a cold start
+
+    def __init__(self):
+        self.url, self.key = os.environ.get("ORCH_URL"), os.environ.get("ORCH_API_KEY")
+        if not (self.url and self.key):
+            raise RuntimeError("ORCH_BACKEND=modal needs ORCH_URL and ORCH_API_KEY (the URL printed by `modal deploy mlops/serve_router.py`)")
+
+    def predict(self, state: str) -> dict:
+        req = urllib.request.Request(self.url.rstrip("/") + "/predict", json.dumps({"state": state}).encode(),
+                                     {"Content-Type": "application/json", "Authorization": "Bearer " + self.key})
+        with urllib.request.urlopen(req, timeout=self.TIMEOUT_S) as r:
+            heads = json.load(r)
+        return {qid: {k: float(v) for k, v in heads[qid].items()} for qid in QIDS}
+
+
 _models: dict = {}
 
 
@@ -82,6 +101,8 @@ def get_model():
             _models[backend] = StubModel()
         elif backend == "laya":
             _models[backend] = LayaModel()
+        elif backend == "modal":
+            _models[backend] = RemoteModel()
         else:
-            raise ValueError(f"ORCH_BACKEND must be 'laya' or 'stub', got {backend!r}")
+            raise ValueError(f"ORCH_BACKEND must be 'laya', 'modal' or 'stub', got {backend!r}")
     return _models[backend]

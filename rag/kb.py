@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 
 from rag import config
-from rag.embedding import get_embedder
+from rag.embedding import backend, get_embedder
 from rag.store.numpy_store import NumpyStore
 
 
@@ -29,7 +29,7 @@ _default = {}
 
 def default_kb() -> KnowledgeBase:
     """Process-wide knowledge base for the current RAG_STORE_DIR / RAG_EMBEDDER settings."""
-    key = (os.environ.get("RAG_STORE_DIR") or str(config.STORE_DIR), os.environ.get("RAG_EMBEDDER", "bge"))
+    key = (os.environ.get("RAG_STORE_DIR") or str(config.STORE_DIR), backend())
     if key not in _default:
         _default[key] = KnowledgeBase()
     return _default[key]

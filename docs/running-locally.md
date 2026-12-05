@@ -24,7 +24,9 @@ make model   # router weights from Hugging Face (650 MB, sha256 checked)
 make dev     # backend :8000 + UI :3000, then open http://localhost:3000
 ```
 
-Each of the first three is once per machine. `make dev` and the backend targets stop with the fix if the weights or the knowledge base are missing. Without the weights, `make stub` runs the same stack with a fixed fake router. The comments at the top of the `Makefile` say the same in short. Sections 1 to 4 below explain each step and the manual equivalents.
+Each of the first three is once per machine. `make dev` and the backend targets stop with the fix if the weights or the knowledge base are missing. Without the weights, `make stub` runs the same stack with a fixed fake router.
+
+The embedder and the answer writer default to the copies hosted on Modal, so before `make kb` or `make dev` copy `.env.example` to `.env` and fill `EMBED_URL`, `EMBED_API_KEY`, `LIGHTWEIGHT_URL` and `LIGHTWEIGHT_API_KEY` (everything in `.env` reaches every `make` command; `make data` then fetches the knowledge base and datasets pinned on Hugging Face, with `HF_TOKEN`). To stay fully local, set `RAG_EMBEDDER=bge` (bge-m3 in the process) and `LIGHTWEIGHT_BACKEND=stub`. All variables: [operations.md](operations.md). The comments at the top of the `Makefile` say the same in short. Sections 1 to 4 below explain each step and the manual equivalents.
 
 ## 1. Python environment (once): `make setup`
 
