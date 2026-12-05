@@ -11,7 +11,7 @@ browser :3000  ->  Node UI server  ->  FastAPI backend :8000  ->  pipeline  ->  
 - Python 3.11 (the router library `laya` was tested on 3.11), Node 20+.
 - About 3 GB of RAM for the router plus the embedder, and several GB of disk for model caches (bge-m3 about 2.3 GB, torch).
 - The router checkpoint `laya-ft-multilingual-a` (about 650 MB, not in git, see "Router checkpoint" below).
-- The three policy PDFs under `data-generation/data/raw/` (not in git). Only the Zurich Salute and Generali Immagina Adesso PDFs are used for the knowledge base.
+- The policy PDFs under `data-generation/data/raw/`. Only the Zurich Salute and Generali Immagina Adesso PDFs are used for the knowledge base, and both are in git, so there is nothing to copy.
 
 All commands run from the repository root unless a `cd` is shown.
 
