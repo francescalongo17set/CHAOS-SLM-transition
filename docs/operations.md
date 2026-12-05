@@ -20,7 +20,7 @@ The Makefile uses `.venv/bin/python` and exports `PYTHONPATH=.:orchestrator/src`
 
 | Variable | Used by | Meaning |
 |---|---|---|
-| `ORCH_BACKEND` | `orch/model.py` | `laya` (default) or `stub` |
+| `ORCH_BACKEND` | `orch/model.py` | `laya` (default), `modal` (router hosted by `mlops/serve_router.py`; needs `ORCH_URL` and `ORCH_API_KEY`) or `stub` |
 | `ORCH_MODEL_DIR` | `orch/model.py` | Checkpoint folder (default: the local training run) |
 | `NAVISIO_TAU` | `orch/confidence.py` | tau at start-up, a number in [0, 1] (`0` = confidence override off). Unset = `confidence.json` (0.68) |
 | `NAVISIO_TUNER` | `api/app.py` | `1` = serve the tau tuner (`/tuner`, `/tuner/*`), which can also change tau live. No authentication: dev only |
