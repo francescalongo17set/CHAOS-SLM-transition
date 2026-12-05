@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 import agentic.run
+import clarification.run
 import rag
 import lightweight.src.run
 import orch.model
@@ -17,6 +18,7 @@ import quick_reply.run
 import safety.run
 import verification.run
 from contracts.agentic import AgenticIn
+from contracts.clarification import ClarificationIn
 from contracts.common import Answer, ContextWindow
 from contracts.lightweight import LightweightIn
 from contracts.orchestrator import OrchestratorIn
@@ -43,11 +45,28 @@ class Result:
     safety_code: str = "OK"
     confidence: Optional[float] = None  # orchestrator confidence; None when safety blocked
     passed: Optional[bool] = None  # verification verdict; None when nothing was verified
+    status: str = ""  # "clarification" (the user is asked for more context) | "unanswered" (rounds used up); "" otherwise
 
 
 def run(question: str, context: ContextWindow = ContextWindow()) -> Answer:
     r = run_detailed(question, context)
     return r.answer
+
+
+CONTEXT_LABEL = "Contesto aggiuntivo"
+
+
+def merge_clarification(question: str, context: ContextWindow) -> tuple[str, int]:
+    """If the user is replying to clarification requests, returns (original question + the added context, requests so far).
+
+    The server is stateless: the chain is read from the history (assistant turns with status "clarification", each preceded by the user turn it answered)."""
+    h, i, said = context.history, len(context.history) - 1, []
+    while i >= 1 and h[i].role == "assistant" and h[i].status == "clarification" and h[i - 1].role == "user":
+        said.insert(0, h[i - 1].content)
+        i -= 2
+    if not said:
+        return question, 0
+    return f"{said[0]}\n\n{CONTEXT_LABEL}: " + " ".join(said[1:] + [question]), len(said)
 
 
 def _step(name: str, started: float, detail: str) -> None:
@@ -60,6 +79,7 @@ def _done(route: str, t0: float, outcome: str = "") -> None:
 
 def run_detailed(question: str, context: ContextWindow = ContextWindow()) -> Result:
     t0 = time.perf_counter()
+    question, asked = merge_clarification(question, context)
     t = time.perf_counter()
     checked = safety.run.run(SafetyIn(question, context))
     _step("safety", t, "ok" if checked.safety_pass else f"BLOCKED ({checked.status_code})")
@@ -75,9 +95,15 @@ def run_detailed(question: str, context: ContextWindow = ContextWindow()) -> Res
         return Result(Answer(REFUSAL), route, checked.status_code, decision.confidence)
     system, in_type = BRANCHES[route]
     t = time.perf_counter()
-    answer = system.run(in_type(question, context)).answer
+    out = system.run(in_type(question, context))
+    answer = out.answer
     ids = [s.id for s in answer.sources]
     _step(route, t, f"{len(answer.text)} chars, {len(ids)} sources" + (f": {', '.join(ids[:3])}{' ...' if len(ids) > 3 else ''}" if ids else ""))
+    if getattr(out, "abstained", False):  # the system lacks context: ask the user instead of verifying a non-answer
+        ask = clarification.run.run(ClarificationIn(question, context, asked + 1))
+        status = "unanswered" if ask.final else "clarification"
+        _done(route, t0, f"({status}, round {asked + 1})")
+        return Result(Answer(ask.message), route, checked.status_code, decision.confidence, status=status)
     t = time.perf_counter()
     verdict = verification.run.run(VerificationIn(question, route, answer))
     _step("verification", t, "passed" if verdict.passed else f"passed={verdict.passed}")

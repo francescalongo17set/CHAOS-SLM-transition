@@ -14,12 +14,12 @@ from contracts.safety import SafetyOut
 ROOT = Path(__file__).resolve().parents[2]
 SYSTEMS = {  # top-level import name -> folder
     "safety": "safety", "orch": "orchestrator/src", "quick_reply": "quick_reply",
-    "lightweight": "lightweight/src", "agentic": "agentic", "verification": "verification",
+    "lightweight": "lightweight/src", "agentic": "agentic", "verification": "verification", "clarification": "clarification",
 }
 SHARED = {"rag"}  # shared libraries: systems may import them; they import no system
 EXAMPLES = {  # example file / contracts module -> class prefix
     "safety": "Safety", "orchestrator": "Orchestrator", "quick_reply": "QuickReply",
-    "lightweight": "Lightweight", "agentic": "Agentic", "verification": "Verification",
+    "lightweight": "Lightweight", "agentic": "Agentic", "verification": "Verification", "clarification": "Clarification",
 }
 
 

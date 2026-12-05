@@ -18,6 +18,8 @@ def to_ui_source(s: Source) -> dict:
 
 
 def status_of(r: Result) -> str:
+    if r.status:  # "clarification" | "unanswered"
+        return r.status
     if r.route in ("safety", "refuse"):
         return "refused"
     if r.route == "agentic":
@@ -26,7 +28,7 @@ def status_of(r: Result) -> str:
 
 
 def verification_of(r: Result) -> str:
-    if r.route in ("safety", "refuse", "quick_reply"):
+    if r.status or r.route in ("safety", "refuse", "quick_reply"):
         return "not_applicable"
     if not VERIFICATION_LIVE or r.passed is None:
         return "unavailable"

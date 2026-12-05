@@ -9,6 +9,7 @@ import logging
 import os
 import threading
 import time
+from typing import Optional
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 
@@ -35,7 +36,8 @@ MAX_REMEMBERED = 256
 
 class HistoryItem(BaseModel):
     role: str
-    text: str  # the UI keeps extra keys (status, route, ...) on assistant turns; they are ignored
+    text: str
+    status: Optional[str] = None  # "clarification" tells the pipeline the user is replying to a request for more context; other extra keys are ignored
 
 
 class AnswerRequest(BaseModel):
@@ -132,7 +134,7 @@ def answers(req: AnswerRequest, request: Request):
             log.info("\n%s  %s  retry: stored answer returned", time.strftime("%H:%M:%S"), req.requestId[:8])
             return _done[key]
         log.info("\n%s  %s  %r  (history %d)", time.strftime("%H:%M:%S"), req.requestId[:8], req.question[:200], len(req.history))
-        context = ContextWindow([Turn(h.role, h.text) for h in req.history], selected_policy=req.policyId, user_id=_user(request))
+        context = ContextWindow([Turn(h.role, h.text, h.status or "") for h in req.history], selected_policy=req.policyId, user_id=_user(request))
         try:
             body = to_ui_answer(pipeline.run_detailed(req.question, context))
         except KnowledgeBaseMissing:

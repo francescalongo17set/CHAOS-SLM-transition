@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 class Turn:
     role: str  # "user" | "assistant"
     content: str  # assistant turns hold the plain answer text
+    status: str = ""  # UI status of an assistant turn ("clarification", ...); "" when unknown
 
 
 @dataclass(frozen=True)

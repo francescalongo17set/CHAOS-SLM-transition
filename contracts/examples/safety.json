@@ -5,11 +5,13 @@
       "history": [
         {
           "role": "user",
-          "content": "Buongiorno"
+          "content": "Buongiorno",
+          "status": ""
         },
         {
           "role": "assistant",
-          "content": "Buongiorno, come posso aiutare?"
+          "content": "Buongiorno, come posso aiutare?",
+          "status": ""
         }
       ],
       "selected_policy": "POLICY_1",
@@ -25,11 +27,13 @@
       "history": [
         {
           "role": "user",
-          "content": "Buongiorno"
+          "content": "Buongiorno",
+          "status": ""
         },
         {
           "role": "assistant",
-          "content": "Buongiorno, come posso aiutare?"
+          "content": "Buongiorno, come posso aiutare?",
+          "status": ""
         }
       ],
       "selected_policy": "POLICY_1",
