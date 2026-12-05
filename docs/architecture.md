@@ -81,7 +81,7 @@ Fields of `ContextWindow` that are present but **not used yet**: `library` (noth
 | Router weights (`laya-ft-multilingual-a`, 644 MB, sha256 `d0f3f358...`) | `orchestrator/fine-tuning/runs/laya/laya-ft-multilingual-a/checkpoint/` | No. Public on Hugging Face (`antoniop-dev/laya-ft-multilingual-a`); `make model` downloads it to `~/navisio-models/` |
 | Embedder `BAAI/bge-m3` (about 2.3 GB) | Hugging Face cache | No (downloaded on first use) |
 | Knowledge base (vectors and chunks) | `rag/store_data/` | No. Build with `python -m rag.build_kb` |
-| Source policy PDFs | `data-generation/data/raw/` | No |
+| Source policy PDFs | `data-generation/data/raw/` | Only the two seeded ones (Zurich Salute, Generali Immagina Adesso); the other three stay local |
 | Synthetic datasets (router 3,000, QA 1,500 target; 4,473 built) | `data-generation/data/final*/` | Yes |
 | Confidence config | `orchestrator/src/orch/confidence.json` | Yes |
 | UI bundle | `ui/navisio-policy-desk/dist/` | **Yes** (generated; see [known-issues.md](known-issues.md)) |

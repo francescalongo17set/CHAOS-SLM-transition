@@ -43,7 +43,7 @@ Audit of `main` at `3414be8` (3 Dec 2026), updated after the work on `feature/or
 6. **Agentic is empty** and receives every sensitive, complex or low-confidence request. An interim fallback (lightweight with the full `gather` loop, status `review`) is proposed.
 7. **Safety, when it lands.** The unmerged `feat/safety-check` branch drops `attachments` and `session_id` from the context it returns, has no `run_chunks`, and its policy allowlist holds placeholders (`POLICY_1`), so real policy ids would be blocked. Attachments are also ingested before the question's safety check; they should be ingested after it. The UI has no attachment upload and the API no `/attachments` yet.
 8. **Stale branches.** `orchestrator-jev` and `safety-check` (10 Nov) are superseded. The fine-tuning handoff says Laya had not started, but the Laya runs and the confidence work exist: update it.
-9. **Local-only pieces.** The Laya weights, the PDFs and the built knowledge base are not in git. Anyone else needs the checkpoint (HF upload planned) and `python -m rag.build_kb`.
+9. **Local-only pieces.** The Laya weights (public on Hugging Face, `make model`) and the built knowledge base are not in git. The two seeded PDFs are in git. Anyone else runs `make model` and `python -m rag.build_kb`.
 
 ## Next steps
 

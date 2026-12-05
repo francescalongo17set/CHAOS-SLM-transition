@@ -59,7 +59,7 @@ On every push and pull request: Python 3.11, `pip install pytest numpy pymupdf f
 
 ## Repository hygiene
 
-- Weights, the PDFs and the knowledge base are not in git; a new machine needs the checkpoint (Hugging Face upload planned), the PDFs and `python -m rag.build_kb`.
+- The weights and the knowledge base are not in git; a new machine runs `make model` (downloads the checkpoint from Hugging Face) and `python -m rag.build_kb`. The two seeded PDFs are in git.
 - `ui/navisio-policy-desk/dist/` is committed (generated). Rebuild before committing UI changes.
 - Branches: feature branches merge into `main` through pull requests (`feature/...`). Old experiment branches remain on origin (`orchestrator-jev` and `safety-check` are superseded by `feat/safety-check`, which is unmerged).
 - User-facing fixed messages (refusal, service unavailable, upload not available) are Italian; the UI's own labels are English.
