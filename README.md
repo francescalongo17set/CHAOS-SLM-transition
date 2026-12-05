@@ -27,7 +27,7 @@ Each system has its own folder and one entry point `run(XIn) -> XOut`, typed in 
 | [`api/`](api/) | FastAPI service the UI calls (`GET /policies`, `POST /answers`); translates between the UI and `pipeline` |
 | [`safety/`](safety/), [`quick_reply/`](quick_reply/), [`agentic/`](agentic/), [`verification/`](verification/) | One system each (stubs) |
 | [`ui/`](ui/) | `navisio-policy-desk`: the React broker UI with its Node proxy. `app.py` (Gradio) is a stub |
-| [`mlops/`](mlops/) | Training/registry scripts (stubs) |
+| [`mlops/`](mlops/) | Modal hosting of the router, embedder and answer writer; dataset push/pull on Hugging Face (`transfer_data.py`); the end-to-end hosted check (`e2e.py`); `update_assets.py` moves every pinned Hugging Face revision to the latest ([operations](docs/operations.md#pinned-hugging-face-assets)) |
 
 ## 1. Data (`data-generation/`)
 

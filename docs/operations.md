@@ -11,6 +11,9 @@ Step-by-step setup is in [running-locally.md](running-locally.md). This page is 
 | `make backend`, `make backend-stub` | Only the API. They set `NAVISIO_TUNER=1`, so the tau tuner is served at `/tuner`. |
 | `make frontend` | Only the UI: `npm ci` if `node_modules` is missing, `npm run build`, then start with `NAVISIO_API_BASE=http://localhost:8000 NAVISIO_SESSION_COOKIE=dev NAVISIO_DEV_LOGIN=1`. |
 | `make model` | One-off: copy the router checkpoint to `~/navisio-models/laya-ft-multilingual-a` (symlink for the 644 MB weights). `MODEL=...` overrides the folder. |
+| `make data`, `make data-push` | Fetch the datasets and the built knowledge base from private Hugging Face repos at the pinned revisions (`mlops/transfer_data.py pull`), or upload them and pin the new revision in `.env` (`push`, needs a write token). |
+| `make e2e Q="..."` | One question through the whole hosted flow (router, embedder and answer writer on Modal, knowledge base from Hugging Face). Needs the URLs and keys in `.env`. |
+| `make update-check`, `make update` | Compare every pinned Hugging Face asset with its latest revision. `update-check` only reports; `update` also rewrites every reference. See [Pinned Hugging Face assets](#pinned-hugging-face-assets). |
 | `make install` | `npm ci` in the UI. |
 | `make test` | `pytest -q api` and the UI tests. (The full Python suite is plain `pytest -q`.) |
 
@@ -26,6 +29,8 @@ The Makefile uses `.venv/bin/python` and exports `PYTHONPATH=.:orchestrator/src`
 | `NAVISIO_TUNER` | `api/app.py` | `1` = serve the tau tuner (`/tuner`, `/tuner/*`), which can also change tau live. No authentication: dev only |
 | `RAG_EMBEDDER` | `rag/embedding` | `bge` (default) or `fake` |
 | `RAG_STORE_DIR` | `rag/config.py`, `rag/kb.py` | Store folder (default `rag/store_data`). `base/` holds the seeded policies; `attachments/` holds every user's private library (PDF passages and vectors, no original files). Back it up and delete it with the same care as user data. |
+| `HF_TOKEN` | `mlops/*.py` | Hugging Face token: read access to the private repos for `make data` and `make update`, write access for `make data-push` |
+| `DATA_<NAME>_REPO`, `_DIR`, `_IGNORE`, `_REV` | `mlops/transfer_data.py` | Per dataset (`KB`, `ROUTER`, `WRITER`, `GOLDEN`): Hub repo, local folder, excluded globs, pinned commit. Template and committed pins: `.env.example`; `.env` (git-ignored) overrides it |
 | `LOG_LEVEL` | `api/logs.py` | `INFO` (default), `WARNING` silences request blocks |
 | `PYTHONPATH` | uvicorn | Must contain `.` and `orchestrator/src` |
 | `NAVISIO_API_BASE` | UI proxy | Backend URL; unset = demo mode |
@@ -53,9 +58,23 @@ Limits: logs go to stdout only, nothing is stored, and the **question text is lo
 
 The architecture test (`pipeline/tests/test_pipeline.py`) fails if a system imports another system or `pipeline/`.
 
-## CI (`.github/workflows/tests.yml`)
+## CI (`.github/workflows/tests.yml`; the manual `update-assets` workflow is described above)
 
 On every push and pull request: Python 3.11, `pip install pytest numpy pymupdf fastapi httpx python-multipart` (a subset of `requirements.txt`: no `laya`, torch or sentence-transformers), `pytest -q`. It does **not** run: the UI tests, the UI build, the slow tests, the experiment folders, or anything with the real model or the real knowledge base. A broken UI or a regression visible only with the real router passes CI.
+
+## Pinned Hugging Face assets
+
+Every model and dataset the hosted flow uses is pinned to a commit. `python mlops/update_assets.py` (`make update-check`) lists them against the latest commit on the Hub; with `--write` (`make update`) it also moves every reference. It reads each pin from one line, replaces the old value (the commit, its 8-character form and, for weights, the sha256) in every tracked text file by exact match, and exits with an error if an old value is left anywhere except `runs/` and `runs-local/` (records of finished runs). No model is involved: the new values come from the Hub's metadata.
+
+| Asset | Pin lives in | Updated by the script |
+|---|---|---|
+| Router weights `antoniop-dev/laya-ft-multilingual-a` | `mlops/serve_router.py` (`REV`), `Makefile` (`HF_REV`); sha256 in `orchestrator/src/orch/model.py` | Yes |
+| Writer adapter `aexomir/qwen-3.5-4b-lora-b` | `mlops/serve_modal.py` (`ADAPTER_REV`) | Yes |
+| Writer base `unsloth/Qwen3.5-4B` | `mlops/serve_modal.py` (`BASE_REV`) | Reported only: the adapter was trained on this base |
+| Embedder `BAAI/bge-m3` | `rag/config.py` | Reported only: the knowledge-base vectors were built with it |
+| Datasets `kb`, `router`, `writer`, `golden` | `.env.example` (`DATA_<NAME>_REV`) | Yes |
+
+The manual GitHub workflow `update-assets` (`.github/workflows/update-assets.yml`) does this on `main`: it runs the script, opens a pull request with the report, and, with `deploy` ticked and nothing left to update, runs `modal deploy` for the router and the writer. Rollout is: run it, merge the pull request, run it again from `main` with `deploy`. It needs the repository secrets `HF_TOKEN`, `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` and the setting "Allow GitHub Actions to create pull requests". It does not run `mlops/parity_check.py` after a deploy, and it has no automated test.
 
 ## Repository hygiene
 
