@@ -19,7 +19,7 @@ Navisio is an assistant for Italian insurance brokers. A broker asks a question 
 | Anonymisation | **Stub**: `anonymize()` is not implemented | [known-issues.md](known-issues.md) |
 | Verification | **Stub**: every answer "passes" | [known-issues.md](known-issues.md) |
 
-So today the system routes every question correctly (as far as the router is accurate) and retrieves the right passages, but only the **lightweight route produces a real answer text** (when the hosted writer is configured). Quick reply and agentic still show placeholder strings such as `[agentic stub] not implemented yet`.
+So today the system routes every question correctly (as far as the router is accurate) and retrieves the right passages, but only the **lightweight route produces a real answer text** (when the hosted writer is configured). Quick reply answers with fixed Italian templates and refusals give a reason and suggestions; the agentic route stays a stub (`[agentic stub] not implemented yet`) by design.
 
 ## Reading order
 

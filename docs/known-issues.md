@@ -9,8 +9,8 @@ Severity: **P0** the product cannot be used without it; **P1** results cannot be
 | # | Issue | Detail | Suggested fix |
 |---|---|---|---|
 | 1 | **Answer writer: stage-2 `decide` is a stub** | The writer is wired (hosted on Modal, PR #39; #18 closed); `decide` never asks for extra retrieval. | Let the writer SLM request a second retrieval (`need_more`). |
-| 2 | **Agentic is a stub** | → #19 | |
-| 3 | **Quick reply is a stub** | → #20 | |
+| 2 | **Agentic is a stub** | → #19. Owner decision (Dec 2026): it stays a stub by design and will not be implemented in this project; escalated answers show "Broker review needed". | |
+| 3 | ~~**Quick reply is a stub**~~ **Done** (Dec 2026, #20) | Rule-based Italian templates in `quick_reply/templates.py` (greeting, capabilities, thanks/goodbye, fallback); no model, no sources. Refusals from the router now state a reason and list abstract suggestions (`refusal()`); safety blocks are unchanged. Keyword rules are small: unusual phrasings fall to the fallback; a refused insurance question with words outside `INSURANCE_WORDS` gets the off-topic reason. | |
 
 ## P1: results cannot be trusted, or deployment is unsafe
 
@@ -41,7 +41,7 @@ Severity: **P0** the product cannot be used without it; **P1** results cannot be
 | # | Issue | Detail | Suggested fix |
 |---|---|---|---|
 | 18 | ~~**Attachments and the private library are not wired**~~ | **Done** (Dec 2026): `POST/GET/DELETE /library`, per-user retrieval, public library view. Remaining limits are #33 to #36. | |
-| 19 | **Citations show chunk ids** | → #26 | |
+| 19 | ~~**Citations show chunk ids**~~ **Done** (Dec 2026, #26) | `Source` has optional `title`, `page`, `section`; the chip shows `Title · p. N · Section`, falling back to the id. Uploaded documents have page and section but no title (the chunk keeps a hash, not the filename). | Store the filename at ingestion to title uploaded citations. |
 | 20 | **API has no authentication, rate limit or timeout** | Trusts the Node proxy. A slow request blocks all others (global lock). | Authentication at the host or the API; per-request timeout; consider a worker pool if concurrency matters. |
 | 21 | **Single process, in-memory state** | One request at a time; idempotency cache (256 entries) is lost on restart; the numpy store assumes one writer. | Acceptable for a demo; plan a real vector store and shared cache before multi-user use. |
 | 22 | **No prediction log** | `head_probs` are returned but never stored, so recalibration on real traffic is impossible. | Append `(time, request id, question hash, head_probs, route, reason)` to a file or table. |
@@ -55,7 +55,7 @@ Severity: **P0** the product cannot be used without it; **P1** results cannot be
 | # | Issue | Detail |
 |---|---|---|
 | 27 | **The knowledge base is not in git** | A new machine needs a 2.5-minute `python -m rag.build_kb` (downloads bge-m3, about 2.3 GB). The two seeded PDFs are in git and checked by sha256; the router checkpoint is public on Hugging Face (`antoniop-dev/laya-ft-multilingual-a`, `make model`). Loading a checkpoint rewrites a tracked tokenizer file in the training-run folder, so serve from `~/navisio-models/`. |
-| 28 | **Generated UI bundle is committed** | → #29 |
+| 28 | ~~**Generated UI bundle is committed**~~ **Done** (Dec 2026, #29) | `dist/` is no longer tracked; `npm start` and `npm test` build it first. Decision: the prototype only runs locally and nothing deploys from the committed file. A future deploy must run `npm ci && npm run build`. |
 | 29 | **CI covers little** | → #30 |
 | 30 | **Stale material** | `orchestrator/fine-tuning` plans and code are partly on dataset v1 and its HANDOFF says Laya fine-tuning had not started; Kev-0.8B and Kev-4B fine-tuning never ran in full. `orchestrator-jev` and `safety-check` branches are superseded. `lightweight/baselines/` and `lightweight/fine-tuning/` are empty. `ui/app.py` and `mlops/*` are stubs. `ui/navisio-policy-desk/README.md` is three lines. |
 | 31 | **Library versions** | `laya==0.4.31` is pinned only in docs, not in a requirements file for serving; the confidence study ran on Python 3.14, serving and CI on 3.11. Results were reproduced (within 0.008) but a version bump needs a recheck. |
@@ -63,15 +63,15 @@ Severity: **P0** the product cannot be used without it; **P1** results cannot be
 | 33 | **Library upload is synchronous and holds the global lock** | Parse, safety and embedding run inside `POST /library`; a large PDF delays every answer and can exceed the UI server's 45 s timeout. There is no page limit of ours (the parser still stops at 200 pages) and no limit on documents per user. | Background ingestion with a `processing` status and polling; a separate lock for the store. |
 | 34 | **`X-User-Id` is trusted** | The private library is scoped by a header the UI server sets from a hash of the session cookie or token. Anyone who can reach the API directly can send any id. In local dev every browser shares the fixed dev login, so one library. | Real authentication (#20); keep the API unreachable from outside the UI server. |
 | 35 | **Safety's semantic stage is off by default** | `safety/` is merged (6 Dec 2026): guards, limits, rate limits and chunk screening are real, but `safety/config.yaml` ships `scorer.provider: stub` (CI has no torch), so the prompt-injection classifier returns 0.0 and plain-language injections pass. Assistant turns in client-supplied history are checked for tokens and tags only, not scored. A PDF with more than 2048 passages is rejected as a whole. | Locally: `make safety-model` once, then `make dev SAFETY=local` (CPU timeout handled). Where it matters: set `scorer.provider: horizon_small`, `allow_stub: false` and a pinned `scorer.revision` (or `SAFETY_ENV=production`); the guard is not hosted on Modal, it runs inside the backend. |
-| 36 | **Scanned PDFs and non-PDF files are refused** | No OCR; TXT/Markdown are no longer accepted (the parser is PDF-only). Cited passages of an uploaded document show the excerpt but not the document title or page. | OCR step; richer `Source` type (see #19). |
+| 36 | **Scanned PDFs and non-PDF files are refused** | No OCR; TXT/Markdown are no longer accepted (the parser is PDF-only). Cited passages of an uploaded document show the excerpt, page and section but not the document title (no filename stored in the chunk). | OCR step; store the filename at ingestion. |
 | 37 | **Clarification asks on every abstention** | The SLM cannot tell missing user context from a question the documents do not answer (run B also says "Non indicato" on 18 of 396 answerable test questions), so both open the clarification path. Real writer and agentic LLM are not wired: only the stub (empty retrieval) abstains. | Add a retrieval-score or classifier signal to separate the cases; wire `is_abstention` when the writer lands (#1). |
 
 ## Suggested order of work
 
-1. Quick reply templates (#3), interim agentic fallback (#2, #8), stage-2 `decide` for the writer (#1): the product starts answering.
+1. ~~Quick reply templates (#3)~~ (done); agentic stays a stub (#2, #8); stage-2 `decide` for the writer (#1): the product starts answering.
 2. Rewritten question (#12) and `selected_policy` narrowing (#13): retrieval quality in conversation.
 3. Safety merge (#4) and verification v1 (#5): before any real data or external API.
 4. Prediction log (#22) and gold set (#9): prerequisites for everything below.
 5. Recalibrate confidence and tau on the gold set and the shipped model (#6, #7); end-to-end evaluation (#10).
-6. Citations (#19), auth and concurrency (#20, #21, #33, #34).
+6. ~~Citations (#19)~~ (done); auth and concurrency (#20, #21, #33, #34).
 7. Repository hygiene (#27 to #32).

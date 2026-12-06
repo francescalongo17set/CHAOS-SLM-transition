@@ -114,7 +114,7 @@ Reading: tau only matters above about 0.8; 0.9205 sends roughly half of the ligh
 3. **Synthetic data, no human gold set.** The labels were written by LLMs. In the label audit (7 of 86 suspicious rows judged), 3 were wrong gold labels, 3 model errors, 1 ambiguous, so some "unsafe" rows may be safe. The 5% tolerance was not reachable as measured; 7.5% does not hold for D.
 4. **Weights are not identified.** The optimum is a flat plateau (all top combinations within 0.777 to 0.7775 AUROC; per-fold best weights range from 10:2:5 to 5:1:10). 5:1:5 is a reasonable pick, not a measured optimum. The feature head adds about 0.016 AUROC.
 5. **Calibration assumes `logged_temperature = 5.0`.** The serving path reproduces the Kaggle probabilities within 0.008; near tau that is enough to flip a route. If the `laya` version or the checkpoint changes, recheck.
-6. **No refuse gate.** 66 false refusals on test, 31 of them gold-lightweight with high confidence (median 0.93), so confidence cannot catch them. Better labels or retraining of the scope head are needed.
+6. **No refuse gate.** 66 false refusals on test, 31 of them gold-lightweight with high confidence (median 0.93), so confidence cannot catch them. Since Dec 2026 a refusal at least says why and suggests what can be asked (`quick_reply.templates.refusal()`), so a false refusal is less of a dead end. Better labels or retraining of the scope head are needed.
 7. **Confidence only guards lightweight.** A low-confidence `quick_reply` or `refuse` is never escalated.
 8. **No prediction log.** `head_probs` are returned in `OrchestratorOut` but nothing stores them, so a recalibration on real traffic needs a log to be added.
 
