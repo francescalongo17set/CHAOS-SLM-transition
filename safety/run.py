@@ -141,18 +141,11 @@ def run_with_engine(
             user_message=desc.user_message or MSG_INTERNAL_ERROR,
         )
 
-    raw_attachments = getattr(x.context, "attachments", ())
-    resolved_ctx_session = (
-        desc.session_id
-        if desc.session_id is not None
-        else ("" if getattr(x.context, "session_id", None) is None else x.context.session_id)
-    )
     sanitized_context = ContextWindow(
         history=list(desc.sanitized_history),
         selected_policy="" if x.context.selected_policy is None else x.context.selected_policy,
         library="" if x.context.library is None else x.context.library,
-        attachments=list(raw_attachments) if raw_attachments is not None else [],
-        session_id=resolved_ctx_session,
+        user_id="" if getattr(x.context, "user_id", None) is None else x.context.user_id,
     )
     return SafetyOut(
         safety_pass=True,

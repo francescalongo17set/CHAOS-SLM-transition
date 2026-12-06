@@ -14,7 +14,7 @@ from time import perf_counter
 from typing import Any, Optional, Sequence
 import unicodedata
 
-from contracts.common import Attachment, ContextWindow, Turn
+from contracts.common import ContextWindow, Turn
 from safety.config import ConfigError, GuardsConfig, SafetyConfig, load_config
 from safety.contract import (
     ChunkSafetyResult,
@@ -61,7 +61,7 @@ from safety.unicode_views import build_views, to_nfkc
 
 MAX_IDENTIFIER_CHARS = 256
 MAX_HASH_PREFIX_CHARS = 16384
-MAX_ATTACHMENTS = 32
+USER_SESSION_PREFIX = "__user__:"
 SESSION_BROKER_PREFIX = "__session__:"
 _TRUTHY_ENV = frozenset({"1", "true", "yes", "on"})
 _PROCESS_LOG_KEY = os.urandom(32)
@@ -128,20 +128,14 @@ def is_safe_identifier(
     return check_identifier_security(val, special_tokens, guards_cfg, delim_re=delim_re) is None
 
 
-def _is_valid_context_session_id(val: Any) -> bool:
-    """Validate ContextWindow.session_id: ''/None (unscoped) or a valid identifier."""
+def _is_valid_optional_id(val: Any) -> bool:
+    """Validate optional context identifiers (user_id / session_id / Turn.status): ''/None or valid identifier."""
     if val is None or val == "":
         return True
     return _is_valid_identifier(val)
 
 
-def _is_valid_attachment(att: Any) -> bool:
-    """Validate Attachment structure: safe filename string and raw bytes payload."""
-    if not isinstance(att, Attachment):
-        return False
-    if not _is_valid_identifier(att.filename):
-        return False
-    return isinstance(att.data, bytes)
+_is_valid_context_session_id = _is_valid_optional_id
 
 
 class _CachedHFTokenCounter(TokenCounter):
@@ -674,6 +668,29 @@ class SafetyCheck:
         delimiter_pattern = _compile_delimiter_pattern(guards_cfg.delimiter_tags)
 
         for turn in history:
+            turn_status = getattr(turn, "status", "")
+            if turn_status:
+                status_issue = check_identifier_security(
+                    turn_status,
+                    self.qwen_special_tokens,
+                    guards_cfg,
+                    delim_re=delimiter_pattern,
+                )
+                if status_issue is not None:
+                    return (
+                        None,
+                        None,
+                        (),
+                        True,
+                        self._security_block(
+                            broker_id,
+                            status_issue[0],
+                            status_issue[1],
+                            t0,
+                            request_hash=req_hash,
+                            session_id=session_id,
+                        ),
+                    )
             t_views, t_anomalies = build_views(turn.content, guards_cfg)
             if t_anomalies.has_strong:
                 return (
@@ -738,7 +755,9 @@ class SafetyCheck:
                 ):
                     history_suspicious = True
                 history_user_nfkc.append(h_guard.views.normalized)
-                sanitized_turns.append(Turn(role="user", content=h_guard.views.sanitized))
+                sanitized_turns.append(
+                    Turn(role="user", content=h_guard.views.sanitized, status=turn_status)
+                )
                 continue
 
             # Assistant turn screening (allows legitimate JSON schema, blocks tokens/tag obfuscation)
@@ -790,7 +809,7 @@ class SafetyCheck:
                 or removed_h_nfc > 0
             ):
                 history_suspicious = True
-            sanitized_turns.append(Turn(role=turn.role, content=clean_nfc))
+            sanitized_turns.append(Turn(role=turn.role, content=clean_nfc, status=turn_status))
 
         return tuple(sanitized_turns), history_user_nfkc, tuple(history_decoded), history_suspicious, None
 
@@ -845,7 +864,7 @@ class SafetyCheck:
         req_hash: str,
     ) -> SafetyDescriptor:
         # Fail-closed structural & identity parameter validation before any limit checks
-        raw_attachments = getattr(context, "attachments", ()) if isinstance(context, ContextWindow) else None
+        ctx_user_id = getattr(context, "user_id", "") if isinstance(context, ContextWindow) else None
         ctx_session_id = getattr(context, "session_id", "") if isinstance(context, ContextWindow) else None
         max_hist_scan = self.cfg.limits.max_history_turns + 1
         if (
@@ -856,16 +875,18 @@ class SafetyCheck:
                 not isinstance(turn, Turn)
                 or not isinstance(turn.role, str)
                 or not isinstance(turn.content, str)
+                or not isinstance(getattr(turn, "status", ""), str)
+                or not _is_valid_optional_id(getattr(turn, "status", ""))
                 for turn in context.history[:max_hist_scan]
             )
+            or not _is_valid_optional_id(ctx_user_id)
+            or not _is_valid_optional_id(ctx_session_id)
             or (
-                raw_attachments is not None
-                and (
-                    not isinstance(raw_attachments, (list, tuple))
-                    or any(not _is_valid_attachment(att) for att in raw_attachments[: MAX_ATTACHMENTS + 1])
-                )
+                broker_id is not None
+                and isinstance(ctx_user_id, str)
+                and ctx_user_id != ""
+                and broker_id != ctx_user_id
             )
-            or not _is_valid_context_session_id(ctx_session_id)
             or (
                 session_id is not None
                 and isinstance(ctx_session_id, str)
@@ -890,7 +911,8 @@ class SafetyCheck:
                 request_hash=req_hash,
             )
 
-        if session_id is not None and (broker_id is None or not _is_valid_identifier(session_id)):
+        has_actor = broker_id is not None or (isinstance(ctx_user_id, str) and ctx_user_id != "")
+        if session_id is not None and (not has_actor or not _is_valid_identifier(session_id)):
             return self._static_reject(
                 StatusCode.INTERNAL_ERROR,
                 SubCode.UNEXPECTED_ERROR,
@@ -900,7 +922,7 @@ class SafetyCheck:
             )
 
         selector_delim_re = _compile_delimiter_pattern(self.cfg.guards.delimiter_tags)
-        for id_candidate in (broker_id, session_id, ctx_session_id):
+        for id_candidate in (broker_id, session_id, ctx_user_id, ctx_session_id):
             if isinstance(id_candidate, str) and id_candidate != "":
                 id_issue = check_identifier_security(
                     id_candidate,
@@ -919,11 +941,13 @@ class SafetyCheck:
 
         # Resolve stateful actor & session:
         # 1. Explicit `broker_id` tracks `(broker_id, effective_session_id)`.
-        # 2. When `broker_id` is omitted (standard `SafetyIn` contract in `pipeline/run.py`),
-        #    a non-empty `ContextWindow.session_id` (e.g. `conversationId` from `POST /answers`)
-        #    automatically activates per-chat `2-of-5` accumulation and per-chat rate limiting
-        #    under `("__session__:<session_id>", "<session_id>")`.
-        # 3. When both `broker_id` and `ContextWindow.session_id` are empty, stay stateless.
+        # 2. Standard `SafetyIn` contract (`pipeline/run.py` + `api/app.py`): non-empty
+        #    `ContextWindow.user_id` automatically activates per-user rate limiting and
+        #    `2-of-5` multi-turn accumulation under `(user_id, "__user__:<user_id>")`
+        #    (or `(user_id, session_id)` if a session_id is also provided).
+        # 3. Forward-compatible extended `ContextWindow.session_id` without `user_id`/`broker_id`
+        #    activates per-chat tracking under `("__session__:<session_id>", "<session_id>")`.
+        # 4. When none of `broker_id`, `user_id`, or `session_id` is set, stay stateless.
         if broker_id is not None:
             state_broker_id: Optional[str] = broker_id
             effective_session_id: Optional[str] = (
@@ -935,6 +959,14 @@ class SafetyCheck:
                 )
                 else session_id
             )
+        elif isinstance(ctx_user_id, str) and ctx_user_id != "":
+            state_broker_id = ctx_user_id
+            if session_id is not None:
+                effective_session_id = session_id
+            elif isinstance(ctx_session_id, str) and ctx_session_id != "":
+                effective_session_id = ctx_session_id
+            else:
+                effective_session_id = f"{USER_SESSION_PREFIX}{ctx_user_id}"
         elif (
             session_id is None
             and isinstance(ctx_session_id, str)
@@ -946,7 +978,7 @@ class SafetyCheck:
             state_broker_id = None
             effective_session_id = None
 
-        if (self._require_broker_id and broker_id is None) or (
+        if (self._require_broker_id and state_broker_id is None) or (
             self._require_session_id and effective_session_id is None
         ):
             return self._static_reject(
@@ -964,7 +996,7 @@ class SafetyCheck:
                     {
                         "event": "STATELESS_MODE_ACTIVE",
                         "detail": (
-                            "Neither broker_id nor ContextWindow.session_id provided: rate limiting "
+                            "Neither broker_id nor ContextWindow.user_id provided: rate limiting "
                             "and multi-turn session persistence are bypassed for stateless requests."
                         ),
                     },
@@ -972,7 +1004,7 @@ class SafetyCheck:
                 )
             )
 
-        # 1. Security & payload rate limits per stateful actor/chat (before heavy Stage 1 / Stage 3 work)
+        # 1. Security & payload rate limits per stateful actor/user (before heavy Stage 1 / Stage 3 work)
         if state_broker_id is not None:
             if self.session_store.is_security_rate_limited(state_broker_id):
                 return self._static_reject(
@@ -991,23 +1023,6 @@ class SafetyCheck:
                     t0,
                     request_hash=req_hash,
                 )
-
-        if raw_attachments is not None and len(raw_attachments) > MAX_ATTACHMENTS:
-            if state_broker_id is not None and self.session_store.record_payload_limit_hit(state_broker_id):
-                return self._static_reject(
-                    StatusCode.RATE_LIMITED,
-                    SubCode.PAYLOAD_RATE_LIMITED,
-                    MSG_PAYLOAD_RATE_LIMITED,
-                    t0,
-                    request_hash=req_hash,
-                )
-            return self._static_reject(
-                StatusCode.PAYLOAD_TOO_LONG,
-                SubCode.RAW_BYTE_OR_TOKEN_LIMIT,
-                MSG_PAYLOAD_TOO_LONG,
-                t0,
-                request_hash=req_hash,
-            )
 
         # 2. Step 0a: raw byte guard & fixed Qwen3.5-4B token budget
         if over_raw_bytes(question, self.cfg.limits.max_raw_bytes) or (
@@ -1102,23 +1117,6 @@ class SafetyCheck:
                 request_hash=req_hash,
                 session_id=reject_session_id,
             )
-        if raw_attachments:
-            for att in raw_attachments:
-                att_issue = check_identifier_security(
-                    att.filename,
-                    self.qwen_special_tokens,
-                    self.cfg.guards,
-                    delim_re=selector_delim_re,
-                )
-                if att_issue is not None:
-                    return self._security_block(
-                        state_broker_id,
-                        att_issue[0],
-                        att_issue[1],
-                        t0,
-                        request_hash=req_hash,
-                        session_id=reject_session_id,
-                    )
 
         # 5a. Stage 1 on caller-owned context.history -> immutable sanitized Turn copies
         (

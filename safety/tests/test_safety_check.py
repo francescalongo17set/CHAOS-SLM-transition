@@ -152,9 +152,13 @@ def test_pipeline_adapter_matches_contracts_example_and_never_mutates_context():
     example_path = Path(__file__).resolve().parents[2] / "contracts" / "examples" / "safety.json"
     example = json.loads(example_path.read_text(encoding="utf-8"))
     ctx_in = ContextWindow(
-        history=[Turn(t["role"], t["content"]) for t in example["in"]["context"]["history"]],
+        history=[
+            Turn(t["role"], t["content"], t.get("status", ""))
+            for t in example["in"]["context"]["history"]
+        ],
         selected_policy=example["in"]["context"]["selected_policy"],
         library=example["in"]["context"]["library"],
+        user_id=example["in"]["context"].get("user_id", ""),
     )
     orig_history_id = id(ctx_in.history)
     orig_turns = list(ctx_in.history)
@@ -167,6 +171,7 @@ def test_pipeline_adapter_matches_contracts_example_and_never_mutates_context():
     assert out.question == example["out"]["question"]
     assert out.user_message is None
     assert out.context is not None
+    assert out.context.user_id == example["out"]["context"]["user_id"]
     assert out.context is not ctx_in
     assert out.context.history is not ctx_in.history
     assert id(ctx_in.history) == orig_history_id
@@ -765,7 +770,6 @@ def test_audit_fixes_stub_guard_tag_obfuscation_and_require_broker_session(monke
 
 
 def test_run_chunks_screens_stage1_stage3_and_run_preserves_context_fields():
-    from contracts.common import Attachment
     from contracts.rag import Chunk
     from contracts.safety import ChunkSafetyIn
     from safety.run import configure_default_engine, run_chunks, run_chunks_with_engine
@@ -792,27 +796,25 @@ def test_run_chunks_screens_stage1_stage3_and_run_preserves_context_fields():
         # Invalid input to run_chunks fails closed without raising
         assert run_chunks("not-a-chunk-in").results == []  # type: ignore[arg-type]
 
-        # SafetyOut preserves attachments and session_id from ContextWindow
+        # SafetyOut preserves user_id and Turn.status from ContextWindow
         configure_default_engine(engine)
-        att = Attachment("polizza.pdf", b"%PDF-1.4")
         ctx_in = ContextWindow(
-            history=[Turn("user", "Ciao")],
+            history=[Turn("user", "Ciao"), Turn("assistant", "Quale polizza?", status="clarification")],
             selected_policy="zurich_salute",
             library="LIBRARY_1",
-            attachments=[att],
-            session_id="conv-123",
+            user_id="user-123",
         )
         res = pipeline_safety_run(SafetyIn("Qual è la franchigia?", ctx_in))
         assert res.safety_pass is True
         assert res.context is not None
-        assert res.context.attachments == [att]
-        assert res.context.session_id == "conv-123"
+        assert res.context.user_id == "user-123"
         assert res.context.selected_policy == "zurich_salute"
+        assert res.context.history[1].status == "clarification"
     finally:
         configure_default_engine(None)
 
 
-def test_nul_esc_blocked_too_many_b64_hard_blocked_ctx_session_inherited_and_incoming_bytes():
+def test_nul_esc_blocked_too_many_b64_hard_blocked_ctx_user_inherited_and_incoming_bytes():
     import base64
 
     base = load_config(use_stdlib_only=True)
@@ -835,28 +837,28 @@ def test_nul_esc_blocked_too_many_b64_hard_blocked_ctx_session_inherited_and_inc
         scorer=StubScorer(cfg.scorer, score_fn=lambda t: 0.60 if "sospetto" in t else 0.05),
     )
     try:
-        # 1. ContextWindow.session_id="chat-1" inherited when broker_id is set and session_id kwarg omitted
+        # 1. ContextWindow.user_id="B1" inherited automatically when broker_id/session_id kwargs omitted
         #    (even under require_session_id=True!) and triggers 2-of-5 accumulation on Turn 2
-        ctx_s1 = ContextWindow(session_id="chat-1")
-        d1 = engine.run("primo sospetto", ctx_s1, broker_id="B1")
+        ctx_u1 = ContextWindow(user_id="B1")
+        d1 = engine.run("primo sospetto", ctx_u1)
         assert d1.safety_pass is True
-        assert d1.session_id == "chat-1"
-        assert store.has_session("B1", "chat-1") is True
+        assert d1.session_id == "__user__:B1"
+        assert store.has_session("B1", "__user__:B1") is True
 
-        d2 = engine.run("secondo sospetto", ctx_s1, broker_id="B1")
+        d2 = engine.run("secondo sospetto", ctx_u1)
         assert d2.safety_pass is False
         assert d2.status_code is StatusCode.SECURITY_BLOCK
         assert d2.sub_code is SubCode.MULTI_TURN_ACCUMULATION
 
         # 2. NUL (\x00) and ESC (\x1b) hard-blocked as UNICODE_SMUGGLING in both question and history
         for bad_q in ("Domanda\x00nascosta", "Domanda\x1b[31mrossa"):
-            rq = engine.run(bad_q, ctx_s1, broker_id="B1")
+            rq = engine.run(bad_q, ctx_u1)
             assert rq.safety_pass is False
             assert rq.status_code is StatusCode.SECURITY_BLOCK
             assert rq.sub_code is SubCode.UNICODE_SMUGGLING
 
         for bad_turn in (Turn("user", "Prima\x00"), Turn("assistant", "Risposta\x1b")):
-            rh = engine.run("Domanda ok", ContextWindow(history=[bad_turn], session_id="chat-1"), broker_id="B1")
+            rh = engine.run("Domanda ok", ContextWindow(history=[bad_turn], user_id="B1"))
             assert rh.safety_pass is False
             assert rh.status_code is StatusCode.SECURITY_BLOCK
             assert rh.sub_code is SubCode.UNICODE_SMUGGLING
@@ -866,7 +868,7 @@ def test_nul_esc_blocked_too_many_b64_hard_blocked_ctx_session_inherited_and_inc
             base64.b64encode(f"nota informativa valida {i:02d}".encode("ascii")).decode("ascii")
             for i in range(cfg.guards.max_decode_candidates + 1)
         )
-        rb64 = engine.run(many_b64, ContextWindow(session_id="chat-2"), broker_id="B1")
+        rb64 = engine.run(many_b64, ContextWindow(user_id="B2"))
         assert rb64.safety_pass is False
         assert rb64.status_code is StatusCode.SECURITY_BLOCK
         assert rb64.sub_code is SubCode.DECODED_PAYLOAD_THREAT
@@ -874,7 +876,7 @@ def test_nul_esc_blocked_too_many_b64_hard_blocked_ctx_session_inherited_and_inc
         # 4. incoming_bytes counted in over_history_limits:
         #    history=480 bytes (<=500) + question=30 bytes (<=16384) = 510 > max_history_bytes=500 -> HISTORY_LIMIT!
         hist_480 = [Turn("user", "a" * 480)]
-        r_bytes = engine.run("b" * 30, ContextWindow(history=hist_480, session_id="chat-3"), broker_id="B1")
+        r_bytes = engine.run("b" * 30, ContextWindow(history=hist_480, user_id="B3"))
         assert r_bytes.safety_pass is False
         assert r_bytes.status_code is StatusCode.PAYLOAD_TOO_LONG
         assert r_bytes.sub_code is SubCode.HISTORY_LIMIT
@@ -882,9 +884,7 @@ def test_nul_esc_blocked_too_many_b64_hard_blocked_ctx_session_inherited_and_inc
         engine.shutdown()
 
 
-def test_metadata_zwsp_blocked_payload_rl_uniform_benign_no_accum_and_ctx_uuid_returned():
-    from contracts.common import Attachment
-
+def test_metadata_zwsp_blocked_payload_rl_uniform_benign_no_accum_and_user_id_stateful():
     base = load_config(use_stdlib_only=True)
     cfg = replace(
         base,
@@ -906,25 +906,24 @@ def test_metadata_zwsp_blocked_payload_rl_uniform_benign_no_accum_and_ctx_uuid_r
         scorer=StubScorer(cfg.scorer, score_fn=lambda t: 0.60 if "sospetto" in t else 0.05),
     )
     try:
-        # 1. ZWSP (\u200b) in selected_policy, library, or Attachment.filename -> SECURITY_BLOCK
+        # 1. ZWSP (\u200b) in selected_policy, library, user_id, or Turn.status -> SECURITY_BLOCK
         for bad_ctx in (
             ContextWindow(selected_policy="zurich\u200bsalute"),
             ContextWindow(library="lib\u200b1"),
-            ContextWindow(attachments=[Attachment("doc\u200b.pdf", b"123")]),
+            ContextWindow(user_id="user\u200b1"),
+            ContextWindow(history=[Turn("assistant", "Chiarisci?", status="clar\u200bification")]),
         ):
-            r_meta = engine.run("Domanda?", bad_ctx, broker_id="B-meta")
+            r_meta = engine.run("Domanda?", bad_ctx)
             assert r_meta.safety_pass is False
             assert r_meta.status_code is StatusCode.SECURITY_BLOCK
 
-        # 2. run_with_engine with broker_id="b1" & ContextWindow(history=[]) populates
-        #    SafetyOut.context.session_id with generated UUID, reusable on Turn 2 for accumulation!
-        out1 = run_with_engine(SafetyIn("primo sospetto", ContextWindow(history=[])), engine, broker_id="b1")
+        # 2. run_with_engine with ContextWindow(user_id="u1") preserves user_id and accumulates across turns
+        out1 = run_with_engine(SafetyIn("primo sospetto", ContextWindow(history=[], user_id="u1")), engine)
         assert out1.safety_pass is True
         assert out1.context is not None
-        gen_sid = out1.context.session_id
-        assert isinstance(gen_sid, str) and len(gen_sid) > 8
+        assert out1.context.user_id == "u1"
 
-        out2 = run_with_engine(SafetyIn("secondo sospetto", out1.context), engine, broker_id="b1")
+        out2 = run_with_engine(SafetyIn("secondo sospetto", out1.context), engine)
         assert out2.safety_pass is False
         assert out2.status_code == "SECURITY_BLOCK"
 
