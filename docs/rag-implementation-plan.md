@@ -2,6 +2,8 @@
 
 Branch: `feature/rag-module` (from `main`). Status: implemented (steps 1 to 10 of the work order). See "Deviations from the plan" at the end.
 
+> **Update, 6 Dec 2026.** `safety.run.run_chunks` is no longer a pass-through stub: `feat/safety-check` was merged (PR #40) and screens every chunk; mentions below of a stub or of an unmerged safety branch are historical.
+>
 > **Update, 4 Dec 2026.** Superseded in three points by the private library work: attachments are now owned by the user (`ContextWindow.user_id`, which replaced `session_id`; the `attachments` field is gone), they enter through `POST /library` (`pipeline/library.py`, which rejects the whole PDF when one passage fails the safety check), and `Scope.policy` narrows round 2 to the policy chosen in the public library. Current behaviour: [retrieval-and-knowledge-base.md](retrieval-and-knowledge-base.md).
 
 ## Goal

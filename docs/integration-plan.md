@@ -1,5 +1,7 @@
 # Integration plan: connecting the parts
 
+> **Update, 6 Dec 2026.** Safety is merged (PR #40; `run_chunks` is real and `user_id` is kept; the semantic scorer is stubbed by default, see known-issues #35) and the answer writer is wired to a hosted Qwen3.5-4B + LoRA (PR #39). Statements below about them being stubs, unmerged or not wired are historical.
+>
 > **Update, 4 Dec 2026.** Open issue 1 (`selected_policy`) is done for a policy picked in the public library, and the private library, attachments and the public library view are built; see [known-issues.md](known-issues.md) (#13, #18, #33 to #36).
 >
 > **History.** This page records the decisions of 3 Dec 2026 and the contract changes. The current state is in [architecture.md](architecture.md) and the live list of problems and next steps is in [known-issues.md](known-issues.md); where they disagree, those win.

@@ -21,11 +21,11 @@ Browser ──► UI (React) ──► Node proxy (ui/navisio-policy-desk/server
 
 ## Request flow (`pipeline/run.py`, `run_detailed`)
 
-1. **Safety** (`safety.run.run`): may the question continue? If not, the result has route `safety` and a fixed message; nothing else runs. **Stub: always passes.**
+1. **Safety** (`safety.run.run`): may the question continue? If not, the result has route `safety` and a fixed message; nothing else runs. Real: byte/token limits, Unicode and syntactic guards, per-user rate limits, multi-turn accumulation; the neural injection scorer is a stub unless `safety/config.yaml` sets a real `scorer.provider`.
 2. **Orchestrator** (`orch.run.run`): the router predicts the three heads, the confidence is computed, the dispatcher chooses the route and a reason. Details: [orchestrator.md](orchestrator.md).
 3. **Branch**:
    - `refuse`: fixed Italian message (`REFUSAL` in `pipeline/run.py`). No system runs.
-   - `quick_reply`, `lightweight`, `agentic`: the system's `run` returns an `Answer(text, sources)`. All three are stubs today; lightweight does real retrieval, then returns a placeholder text with the retrieved passages as sources.
+   - `quick_reply`, `lightweight`, `agentic`: the system's `run` returns an `Answer(text, sources)`. `quick_reply` and `agentic` are stubs (placeholder text). `lightweight` does real retrieval and calls the hosted answer writer (`LIGHTWEIGHT_BACKEND=stub` returns placeholder text instead; the stage-2 `decide` is a stub).
 4. **Verification** (`verification.run.run`): checks the answer. **Stub: passes everything.** Not run for `refuse` and `safety`.
 5. The pipeline returns a `Result(answer, route, safety_code, confidence, passed)`. The API maps it to the UI's answer shape.
 

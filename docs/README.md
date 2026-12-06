@@ -13,12 +13,13 @@ Navisio is an assistant for Italian insurance brokers. A broker asks a question 
 | Router (fine-tuned Laya) + confidence + dispatcher | **Real**, confidence and tau are **provisional** | [orchestrator.md](orchestrator.md) |
 | Retrieval (RAG): parse, chunk, embed, store, search | **Real** | [retrieval-and-knowledge-base.md](retrieval-and-knowledge-base.md) |
 | HTTP API (FastAPI) and the broker UI (React + Node proxy) | **Real**, including the private library (upload, list, delete) and the public library | [api-and-ui.md](api-and-ui.md) |
-| Answer writer (the model that writes the lightweight answer) | **Model trained, not wired**: Qwen3.5-4B + LoRA (run B, 78.9% on test); `lightweight/src/run.py` still returns a placeholder text | [lightweight/README.md](../lightweight/README.md), [known-issues.md](known-issues.md) |
+| Answer writer (the model that writes the lightweight answer) | **Wired** (6 Dec 2026): Qwen3.5-4B + LoRA (run B, 78.9% on test) hosted on Modal, called by `lightweight/src/run.py`; `LIGHTWEIGHT_BACKEND=stub` gives placeholder text. The stage-2 `decide` step is still a stub | [lightweight/README.md](../lightweight/README.md), [known-issues.md](known-issues.md) |
 | Quick reply, agentic | **Stubs**: placeholder text shown to the broker | [known-issues.md](known-issues.md) |
-| Safety, anonymisation | **Stubs**: nothing is filtered | [known-issues.md](known-issues.md) |
+| Safety | **Real** (6 Dec 2026): guards, limits, rate limits, chunk screening for uploads. The semantic injection classifier is **stubbed by default** (`safety/config.yaml`) |
+| Anonymisation | **Stub**: `anonymize()` is not implemented | [known-issues.md](known-issues.md) |
 | Verification | **Stub**: every answer "passes" | [known-issues.md](known-issues.md) |
 
-So today the system routes every question correctly (as far as the router is accurate) and retrieves the right passages, but **no route produces a real answer text**. The broker sees placeholder strings such as `[lightweight stub] answer writer not implemented yet (5 passages retrieved)`.
+So today the system routes every question correctly (as far as the router is accurate) and retrieves the right passages, but only the **lightweight route produces a real answer text** (when the hosted writer is configured). Quick reply and agentic still show placeholder strings such as `[agentic stub] not implemented yet`.
 
 ## Reading order
 

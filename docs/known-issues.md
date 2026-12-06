@@ -8,7 +8,7 @@ Severity: **P0** the product cannot be used without it; **P1** results cannot be
 
 | # | Issue | Detail | Suggested fix |
 |---|---|---|---|
-| 1 | **Answer writer is a stub** | → #18 | |
+| 1 | **Answer writer: stage-2 `decide` is a stub** | The writer is wired (hosted on Modal, PR #39; #18 closed); `decide` never asks for extra retrieval. | Let the writer SLM request a second retrieval (`need_more`). |
 | 2 | **Agentic is a stub** | → #19 | |
 | 3 | **Quick reply is a stub** | → #20 | |
 
@@ -16,7 +16,7 @@ Severity: **P0** the product cannot be used without it; **P1** results cannot be
 
 | # | Issue | Detail | Suggested fix |
 |---|---|---|---|
-| 4 | **Safety and anonymisation are stubs** | `safety/run.py` passes everything; `run_chunks` marks every chunk safe; `anonymize()` raises `NotImplementedError`. Prompt-injection and jailbreak defence today is only the router's `out_of_scope` class (refuse recall 0.853 on synthetic data; weakest on social engineering 0.67 with n=3, data extraction and fraud 0.80 with n=5). The pipeline ingests attachments **before** the safety check on the question. The unmerged `origin/feat/safety-check` drops `attachments` and `session_id` from the context it returns, has no `run_chunks`, and its policy allowlist holds placeholders (`POLICY_1`), so real policy ids would be blocked. | Merge safety after fixing those three points; ingest attachments after the question's check; decide whether the rewritten question needs its own check. |
+| 4 | **Anonymisation is a stub** | `anonymize()` raises `NotImplementedError`. Safety itself is merged (see #35); beyond its semantic stage, prompt-injection defence also relies on the router's `out_of_scope` class (refuse recall 0.853 on synthetic data; weakest on social engineering 0.67 with n=3, data extraction and fraud 0.80 with n=5). | Anonymise before any external call (Presidio, as designed for the agentic route); decide whether the rewritten question needs its own check. |
 | 5 | **Verification is a stub** | → #21 | |
 | 6 | **tau and the confidence formula are provisional** | → #22 | tau is now 0.68, picked by hand on the calibration set (the OOF 0.9205 sent too much to agentic). Formula D, weights and temperatures are still the provisional ones. |
 | 7 | **No refuse gate** | → #22 | Checked 4 Dec on the calibration set: D does not separate right from wrong refusals, so a gate would not help; left as is. |
@@ -68,7 +68,7 @@ Severity: **P0** the product cannot be used without it; **P1** results cannot be
 
 ## Suggested order of work
 
-1. Quick reply templates (#3), interim agentic fallback (#2, #8), writer behind a swappable backend (#1): the product starts answering.
+1. Quick reply templates (#3), interim agentic fallback (#2, #8), stage-2 `decide` for the writer (#1): the product starts answering.
 2. Rewritten question (#12) and `selected_policy` narrowing (#13): retrieval quality in conversation.
 3. Safety merge (#4) and verification v1 (#5): before any real data or external API.
 4. Prediction log (#22) and gold set (#9): prerequisites for everything below.
