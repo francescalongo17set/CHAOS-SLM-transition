@@ -1,0 +1,88 @@
+# Safety Check — Configurazione Milestone 1 (Navisio SLM Transition)
+# I 3 parametri contrassegnati con TODO(WP2) attendono conferma dal team WP2.
+
+limits:
+  max_raw_bytes: 16384
+  max_question_tokens: 1024        # TODO(WP2): calibrare sul budget residuo di Qwen3.5-4B (4.096 tok)
+  max_history_turns: 40
+  max_history_bytes: 65536
+  qwen_tokenizer_name: "Qwen/Qwen3.5-4B"
+
+routes:
+  static_response_route: "static_response"  # TODO(WP2): confermare nome rotta nel Dispatcher v2
+
+guards:
+  delimiter_tags:                  # TODO(WP2): nomi esatti dei tag usati nel prompt di Qwen
+    - "broker_question"
+    - "policy_excerpt"
+  qwen_special_tokens:
+    - "<|im_start|>"
+    - "<|im_end|>"
+    - "<|endoftext|>"
+    - "<|object_ref_start|>"
+    - "<|object_ref_end|>"
+    - "<|box_start|>"
+    - "<|box_end|>"
+    - "<|quad_start|>"
+    - "<|quad_end|>"
+    - "<|vision_start|>"
+    - "<|vision_end|>"
+    - "<|vision_pad|>"
+    - "<|image_pad|>"
+    - "<|video_pad|>"
+    - "<tool_call>"
+    - "</tool_call>"
+    - "<tool_response>"
+    - "</tool_response>"
+    - "<think>"
+    - "</think>"
+  b64_min_len: 24                  # Known trade-off: <24 chars (e.g. 16-char b64) not decoded to avoid Italian word FPs; inert as raw text to Qwen tokenizer
+  hex_min_len: 32
+  max_decode_candidates: 5
+  max_decode_depth: 2
+  printable_ratio: 0.85
+  weak_anomaly_threshold: 10
+
+session:
+  ttl_seconds: 3600
+  persistence_enabled: true
+  persistence_count: 2
+  persistence_window: 5
+  security_rate_limit_count: 5
+  security_rate_limit_window_s: 600
+  payload_rate_limit_count: 20
+  payload_rate_limit_window_s: 600
+  require_broker_id: false         # Set true in backend/prod (or SAFETY_REQUIRE_BROKER_ID=1); false keeps CI pipeline.run("q") green
+  require_session_id: false        # Set true in backend/prod (or SAFETY_REQUIRE_SESSION_ID=1) when backend supplies chat session_id
+  max_sessions: 10000
+
+scorer:
+  provider: "stub"                 # CI default (no torch in GitHub Actions); prod GPU: "horizon_small" (or "prompt_guard_2")
+  allow_stub: true                 # Set false in prod (or SAFETY_DISALLOW_STUB=1 / SAFETY_ENV=production) to refuse stub startup
+  model_path: "Horizon-Labs/prompt-injection-guard-small"
+  revision: null
+  trust_remote_code: false
+  local_files_only: false
+  device: "auto"                   # auto | cpu | cuda
+  dtype: "auto"                    # auto | float32 | float16 | bfloat16
+  batch_size: 16
+  label_map_from_config: true
+  malicious_labels:
+    - "MALICIOUS"
+    - "INJECTION"
+    - "JAILBREAK"
+    - "LABEL_1"
+    - "UNSAFE"
+  window_tokens: 512               # 512/256 for horizon_small; use 256/128 for prompt_guard_2
+  stride_tokens: 256
+  max_scorer_windows: 14
+  composite_mode: "triple"         # none | single | triple
+  tau: 0.80
+  tau_low: 0.55
+
+runtime:
+  max_workers: 1
+  max_pending_tasks: 8
+  timeout_ms: 300                  # GPU T4 p95=61ms; raise to 1500-2000 on local CPU
+  circuit_breaker_failures: 3
+  circuit_breaker_reset_s: 30
