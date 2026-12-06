@@ -12,7 +12,7 @@ const fresh=()=>({id:crypto.randomUUID(),messages:[]});
 function Evidence({sources}){
   if(!sources?.length)return null;
   return <section className="evidence"><h3>Retrieved passages</h3>{sources.map((s,i)=><details key={i}>
-    <summary><b>{s.documentTitle||'Document reference'}</b><span>{[s.heading,s.page&&'p. '+s.page].filter(Boolean).join(' · ')||'View reference'}</span></summary>
+    <summary><b>{s.title||s.documentTitle||(s.section||s.page?'Document reference':'§ '+(s.sectionId||s.chunkId||''))}</b><span>{[s.page&&'p. '+s.page,s.section||s.heading].filter(Boolean).join(' · ')||'View reference'}</span></summary>
     {s.excerpt?<blockquote>{s.excerpt}</blockquote>:<p>The backend supplied a reference without an excerpt.</p>}
     <small>Reference · {s.chunkId||s.sectionId}</small>
   </details>)}</section>;

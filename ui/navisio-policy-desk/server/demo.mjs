@@ -10,7 +10,8 @@ export const states=['answered','clarification','review','refused','unanswered']
 export function validateAnswer(a){
   return a && states.includes(a.status) && routes.includes(a.route) && typeof a.answer==='string' && a.answer.trim() &&
     ['unavailable','pending','passed','failed','not_applicable'].includes(a.verification) &&
-    Array.isArray(a.sources) && a.sources.every(s=>typeof s.documentId==='string' && (typeof s.sectionId==='string'||typeof s.chunkId==='string'));
+    Array.isArray(a.sources) && a.sources.every(s=>typeof s.documentId==='string' && (typeof s.sectionId==='string'||typeof s.chunkId==='string') &&
+      (s.title===undefined||typeof s.title==='string') && (s.section===undefined||typeof s.section==='string') && (s.page===undefined||Number.isInteger(s.page)));
 }
 function fixtureAnswer({question,history}){
   const q=question.trim().toLowerCase();

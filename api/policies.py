@@ -2,8 +2,7 @@
 
 Clause ids are chunk ids, so a source returned with an answer opens the exact passage in the document reader."""
 import rag
-
-TITLES = {"zurich_salute": "Zurich Salute", "generali_immagina_adesso": "Generali Immagina Adesso"}
+from rag.retrieval import doc_title
 
 
 def list_policies() -> list[dict]:
@@ -13,7 +12,7 @@ def list_policies() -> list[dict]:
         docs.setdefault(c.doc_id, []).append(c)
     out = []
     for doc_id, cs in sorted(docs.items()):
-        title = TITLES.get(doc_id, doc_id.replace("_", " ").title())
+        title = doc_title(doc_id)
         sections = [{"id": c.chunk_id, "title": c.section_path or f"Pagina {c.page}", "text": c.text} for c in cs]
         out.append({"id": doc_id, "title": title, "edition": "Set informativo", "pages": max(c.page for c in cs),
                     "documents": [{"id": doc_id, "title": title, "page": cs[0].page, "sections": sections}]})

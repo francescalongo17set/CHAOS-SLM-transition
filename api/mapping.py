@@ -14,7 +14,14 @@ def to_ui_source(s: Source) -> dict:
     """Source ids look like 'kb:zurich_salute_p012_c03' (see lightweight/src/run.py): document and section for the reader."""
     m = _CHUNK.match(s.id)
     chunk_id = s.id.split(":", 1)[-1]
-    return {"documentId": m["doc"] if m else s.id, "sectionId": chunk_id, "chunkId": chunk_id, "excerpt": s.text}  # excerpt: the UI shows it as is
+    out = {"documentId": m["doc"] if m else s.id, "sectionId": chunk_id, "chunkId": chunk_id, "excerpt": s.text}  # excerpt: the UI shows it as is
+    if s.title:
+        out["title"] = s.title
+    if s.page is not None:
+        out["page"] = s.page
+    if s.section:
+        out["section"] = s.section
+    return out
 
 
 def status_of(r: Result) -> str:

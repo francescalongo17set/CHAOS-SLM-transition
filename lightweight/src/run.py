@@ -13,6 +13,7 @@ from contracts.lightweight import LightweightIn, LightweightOut
 from contracts.rag import Decision, Retrieval, Scope
 from lightweight.src.abstain import ABSENT_ANSWER, is_abstention
 from rag import gather
+from rag.retrieval import doc_title
 
 MAX_NEW_TOKENS = 256
 TIMEOUT_S = 600
@@ -64,15 +65,21 @@ def write(question: str, retrieval: Retrieval) -> LightweightOut:
     except (ValueError, TypeError, KeyError) as e:  # a format failure is an error, never shown to a broker as an answer
         raise ValueError(f"writer returned unusable output: {raw[:200]!r}") from e
     cited = set(parsed.get("chunk_ids") or [])
-    sources = [Source(p + h.chunk_id, h.text) for p, h in hits if h.chunk_id in cited] \
-        or [Source(p + h.chunk_id, h.text) for p, h in hits]
+    sources = [_source(p, h) for p, h in hits if h.chunk_id in cited] \
+        or [_source(p, h) for p, h in hits]
     return LightweightOut(Answer(text, sources))
+
+
+def _source(prefix: str, h) -> Source:
+    """A citation with its document title, page and section. Attachment doc ids are hashes (no filename is stored), so they get no title."""
+    title = "" if prefix == "att:" else doc_title(h.doc_id)
+    return Source(prefix + h.chunk_id, h.text, title, h.page, h.section_path)
 
 
 def run(x: LightweightIn) -> LightweightOut:
     retrieval, _trace = gather(x.question, decide, Scope(owner=x.context.user_id, policy=x.context.selected_policy))
-    sources = [Source("att:" + h.chunk_id, h.text) for h in retrieval.attachment_hits] \
-        + [Source("kb:" + h.chunk_id, h.text) for h in retrieval.kb_hits]
+    sources = [_source("att:", h) for h in retrieval.attachment_hits] \
+        + [_source("kb:", h) for h in retrieval.kb_hits]
     if not sources:  # nothing retrieved = nothing to write from
         return LightweightOut(Answer(ABSENT_ANSWER), abstained=True)
     if (os.environ.get("LIGHTWEIGHT_BACKEND") or "modal") == "modal":
