@@ -692,4 +692,31 @@ def load_config(path: Optional[Path] = None, *, use_stdlib_only: bool = False) -
     except OSError as exc:
         raise ConfigError(f"Unable to read configuration file {cfg_path}: {exc}") from exc
     data = load_raw_yaml(raw_text, use_stdlib_only=use_stdlib_only)
-    return SafetyConfig.from_dict(data)
+    return SafetyConfig.from_dict(_apply_env_overrides(data))
+
+
+# Env switches used by `make dev SAFETY=...` (see docs/running-locally.md): (variable, section, key, parser)
+_ENV_OVERRIDES = (
+    ("SAFETY_SCORER", "scorer", "provider", str),
+    ("SAFETY_DEVICE", "scorer", "device", str),
+    ("SAFETY_TIMEOUT_MS", "runtime", "timeout_ms", int),
+)
+
+
+def _apply_env_overrides(data: Any) -> Any:
+    """Return `data` with scorer.provider, scorer.device and runtime.timeout_ms replaced by SAFETY_SCORER, SAFETY_DEVICE
+    and SAFETY_TIMEOUT_MS when set (non-empty). Validation of the new values stays in from_dict."""
+    if not isinstance(data, Mapping):
+        return data
+    out = {key: dict(val) if isinstance(val, Mapping) else val for key, val in data.items()}
+    for var, section, key, parse in _ENV_OVERRIDES:
+        raw = os.environ.get(var, "").strip()
+        if not raw:
+            continue
+        if not isinstance(out.get(section), dict):
+            raise ConfigError(f"{var} is set but the configuration has no '{section}' section")
+        try:
+            out[section][key] = parse(raw)
+        except ValueError as exc:
+            raise ConfigError(f"{var}={raw!r} is not a valid {parse.__name__}") from exc
+    return out

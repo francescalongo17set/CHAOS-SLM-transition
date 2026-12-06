@@ -249,3 +249,26 @@ def test_safety_config_path_env_override_and_blank_fallback(tmp_path, monkeypatc
     monkeypatch.setenv("SAFETY_CONFIG_PATH", str(tmp_path / "missing.yaml"))
     with pytest.raises(ConfigError, match="not found"):
         load_config(use_stdlib_only=True)
+
+
+def test_env_switches_override_scorer_and_timeout(monkeypatch):
+    monkeypatch.setenv("SAFETY_SCORER", "horizon_small")
+    monkeypatch.setenv("SAFETY_DEVICE", "cpu")
+    monkeypatch.setenv("SAFETY_TIMEOUT_MS", "2000")
+    cfg = load_config()
+    assert (cfg.scorer.provider, cfg.scorer.device, cfg.runtime.timeout_ms) == ("horizon_small", "cpu", 2000)
+    assert cfg.scorer.tau == 0.80  # everything else stays as committed
+
+
+def test_unset_or_blank_env_switches_keep_the_committed_values(monkeypatch):
+    monkeypatch.setenv("SAFETY_SCORER", "  ")
+    monkeypatch.delenv("SAFETY_TIMEOUT_MS", raising=False)
+    cfg = load_config()
+    assert (cfg.scorer.provider, cfg.runtime.timeout_ms) == ("stub", 300)
+
+
+@pytest.mark.parametrize("var,value", [("SAFETY_SCORER", "nope"), ("SAFETY_DEVICE", "tpu"), ("SAFETY_TIMEOUT_MS", "fast"), ("SAFETY_TIMEOUT_MS", "0")])
+def test_invalid_env_switches_fail_fast(monkeypatch, var, value):
+    monkeypatch.setenv(var, value)
+    with pytest.raises(ConfigError):
+        load_config()
