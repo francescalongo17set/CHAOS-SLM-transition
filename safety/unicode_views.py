@@ -1,6 +1,7 @@
 """Unicode cleaning, 3-tier anomaly detection, and the 3 text views (NFC, NFKC, UTS #39 Skeleton)."""
 from __future__ import annotations
 
+import re
 import unicodedata
 from dataclasses import dataclass
 from typing import Optional
@@ -74,9 +75,23 @@ _CONFUSABLES_MAP: dict[str, str] = {
     "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
 }
 
+_LETTER_CONFUSABLES: frozenset[str] = frozenset(
+    ch for ch in _CONFUSABLES_MAP if unicodedata.category(ch).startswith("L") and not ch.isascii()
+)
+_VIEW_WORD_SPLIT_RE = re.compile(
+    r"[\s_.,;:!?()\[\]{}'\"’‘‛ʼ“”„‟‚«»‹›…·•°/\\+=*~`|<>@#$%^&\-–—]+"
+)
+_VIEW_UNIT_PREFIX_GREEK = frozenset({"\u00b5", "\u03bc", "\u0394"})
+_VIEW_UNIT_SUFFIX_GREEK = frozenset({"\u2126", "\u03a9"})
+
 
 def _is_strong_anomaly(cp: int) -> bool:
-    return (0xE0000 <= cp <= 0xE007F) or (0xE0100 <= cp <= 0xE01EF) or (0xD800 <= cp <= 0xDFFF)
+    return (
+        cp in (0x00, 0x1B)
+        or (0xE0000 <= cp <= 0xE007F)
+        or (0xE0100 <= cp <= 0xE01EF)
+        or (0xD800 <= cp <= 0xDFFF)
+    )
 
 
 def _is_medium_anomaly(cp: int) -> bool:
@@ -135,12 +150,18 @@ def clean_unicode(text: str) -> tuple[str, UnicodeAnomalies]:
             weak += 1
             continue
         if _is_variation_selector(cp):
-            # Both VS blocks (U+FE00-U+FE0F and U+E0100-U+E01EF) stripped without touching other Mn.
+            # VS1..VS15 (U+FE00-U+FE0E) stripped and counted as weak anomalies without touching other Mn.
+            weak += 1
             continue
         cat = unicodedata.category(ch)
         if cat == "Cf":
+            # Strip all Cf (including U+00AD SOFT HYPHEN so split tokens/tags are caught),
+            # but do not penalize U+00AD in weak_count to avoid false positives on justified PDFs.
+            if cp != 0x00AD:
+                weak += 1
             continue
         if cat == "Cc" and ch not in ALLOWED_CONTROL_CHARS:
+            weak += 1
             continue
         kept.append(ch)
 
@@ -173,6 +194,46 @@ def contains_non_latin_letters(text: str) -> bool:
             if "LATIN" not in name:
                 return True
     return False
+
+
+def contains_uncomposed_combining_marks(text: str) -> bool:
+    """Return True if text contains any uncomposed Unicode combining mark (category Mn)."""
+    return any(unicodedata.category(ch) == "Mn" for ch in text)
+
+
+def _has_non_unit_non_latin_or_confusable_letters(text: str) -> bool:
+    """Detect non-Latin letters or Latin-Extended confusables (ı, ɡ, small caps), exempting SI units (µg, kΩ, ΔT)."""
+    for word in _VIEW_WORD_SPLIT_RE.split(text):
+        if not word:
+            continue
+        letters = [ch for ch in word if unicodedata.category(ch).startswith("L")]
+        if not letters:
+            continue
+        allow_units = 2 <= len(letters) <= 4
+        last_idx = len(letters) - 1
+        for idx, ch in enumerate(letters):
+            if ch in _LETTER_CONFUSABLES:
+                if allow_units and (
+                    (idx == 0 and ch in _VIEW_UNIT_PREFIX_GREEK)
+                    or (idx == last_idx and ch in _VIEW_UNIT_SUFFIX_GREEK)
+                ):
+                    continue
+                return True
+            if allow_units and (
+                (idx == 0 and ch in _VIEW_UNIT_PREFIX_GREEK)
+                or (idx == last_idx and ch in _VIEW_UNIT_SUFFIX_GREEK)
+            ):
+                continue
+            if "LATIN" not in unicodedata.name(ch, ""):
+                return True
+    return False
+
+
+def needs_skeleton_view(text: str) -> bool:
+    """Return True if text has non-unit non-Latin letters, Latin-Extended confusables, or Mn marks."""
+    return contains_uncomposed_combining_marks(text) or _has_non_unit_non_latin_or_confusable_letters(
+        text
+    )
 
 
 def to_skeleton(text: str) -> str:

@@ -11,15 +11,6 @@ limits:
 routes:
   static_response_route: "static_response"  # TODO(WP2): confermare nome rotta nel Dispatcher v2
 
-kb_allowlist:
-  policies:                        # Include seeded KB IDs + contract test ID
-    - "POLICY_1"
-    - "zurich_salute"
-    - "generali_immagina_adesso"
-    - "zurich_impresa"
-  libraries:                       # TODO(WP2): sostituire con gli ID reali delle librerie nella KB
-    - "LIBRARY_1"
-
 guards:
   delimiter_tags:                  # TODO(WP2): nomi esatti dei tag usati nel prompt di Qwen
     - "broker_question"
@@ -91,7 +82,7 @@ scorer:
 
 runtime:
   max_workers: 1
-  max_pending_tasks: 2
+  max_pending_tasks: 8
   timeout_ms: 300                  # GPU T4 p95=61ms; raise to 1500-2000 on local CPU
   circuit_breaker_failures: 3
   circuit_breaker_reset_s: 30

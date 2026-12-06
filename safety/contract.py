@@ -112,8 +112,8 @@ def validate_descriptor(descriptor: SafetyDescriptor) -> None:
     if descriptor.safety_pass:
         if descriptor.status_code is not StatusCode.OK:
             raise ValueError("safety_pass=True requires status_code=StatusCode.OK")
-        if descriptor.sanitized_input is None:
-            raise ValueError("safety_pass=True requires sanitized_input to be populated")
+        if descriptor.sanitized_input is None or not isinstance(descriptor.sanitized_input, str):
+            raise ValueError("safety_pass=True requires sanitized_input to be a str")
         if not isinstance(descriptor.sanitized_history, tuple) or any(
             not isinstance(turn, Turn) for turn in descriptor.sanitized_history
         ):
@@ -133,3 +133,51 @@ def validate_descriptor(descriptor: SafetyDescriptor) -> None:
             raise ValueError("safety_pass=False requires a non-empty target_route")
         if not descriptor.user_message:
             raise ValueError("safety_pass=False requires a non-empty user_message")
+
+
+@dataclass(frozen=True)
+class ChunkSafetyResult:
+    """Immutable per-chunk screening result for RAG document ingestion or retrieval."""
+
+    index: int
+    safe: bool
+    status_code: StatusCode
+    threat_type: Optional[ThreatType] = None
+    sub_code: Optional[SubCode] = None
+    risk_score: Optional[float] = None
+    sanitized_text: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        validate_chunk_result(self)
+
+
+def validate_chunk_result(result: ChunkSafetyResult) -> None:
+    """Enforce fail-closed invariants on ChunkSafetyResult."""
+    if isinstance(result.index, bool) or not isinstance(result.index, int) or result.index < 0:
+        raise ValueError("index must be a non-negative int")
+    if not isinstance(result.safe, bool):
+        raise ValueError("safe must be a bool")
+    if not isinstance(result.status_code, StatusCode):
+        raise ValueError("status_code must be a StatusCode enum member")
+    if result.threat_type is not None and not isinstance(result.threat_type, ThreatType):
+        raise ValueError("threat_type must be a ThreatType or None")
+    if result.sub_code is not None and not isinstance(result.sub_code, SubCode):
+        raise ValueError("sub_code must be a SubCode or None")
+    if result.risk_score is not None and (
+        isinstance(result.risk_score, bool)
+        or not isinstance(result.risk_score, (int, float))
+        or not math.isfinite(result.risk_score)
+        or not (0.0 <= float(result.risk_score) <= 1.0)
+    ):
+        raise ValueError("risk_score must be a finite float in [0.0, 1.0]")
+
+    if result.safe:
+        if result.status_code is not StatusCode.OK:
+            raise ValueError("safe=True requires status_code=StatusCode.OK")
+        if not isinstance(result.sanitized_text, str):
+            raise ValueError("safe=True requires sanitized_text to be a str")
+    else:
+        if result.status_code is StatusCode.OK:
+            raise ValueError("safe=False cannot have status_code=StatusCode.OK")
+        if result.sanitized_text is not None:
+            raise ValueError("safe=False requires sanitized_text=None")

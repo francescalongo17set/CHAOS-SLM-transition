@@ -130,16 +130,19 @@ def run_benchmark(args: argparse.Namespace) -> int:
     resolved_device = getattr(scorer, "device", "cpu")
     tiers = (50, 300, 1200, 1900)
 
-    # Warm-up
+    # Warm-up (gracefully skip if --max-windows is set below warmup tier window count)
     warmup_prompt = _build_prompt_for_tokens(300)
     for _ in range(args.warmup):
         views, _ = build_views(warmup_prompt, cfg.guards)
         guard_res = run_syntactic_guards(views, cfg.guards.qwen_special_tokens, cfg.guards)
-        scorer.score_request(
-            question_nfkc=guard_res.views.normalized,
-            history_user_nfkc=[_SAMPLE_HISTORY_USER],
-            decoded_candidates=guard_res.decoded_texts,
-        )
+        try:
+            scorer.score_request(
+                question_nfkc=guard_res.views.normalized,
+                history_user_nfkc=[_SAMPLE_HISTORY_USER],
+                decoded_candidates=guard_res.decoded_texts,
+            )
+        except ScorerTooManyWindowsError:
+            break
     _cuda_sync(resolved_device)
     _reset_cuda_peak_vram(resolved_device)
 
@@ -157,6 +160,7 @@ def run_benchmark(args: argparse.Namespace) -> int:
     print("-" * 92)
 
     overall_s3_p95 = 0.0
+    measured_tiers = 0
     for target_toks in tiers:
         prompt = _build_prompt_for_tokens(target_toks)
         s1_times: list[float] = []
@@ -194,6 +198,7 @@ def run_benchmark(args: argparse.Namespace) -> int:
             print(f"{target_toks:>8} | SKIPPED ({skipped_reason})")
             continue
 
+        measured_tiers += 1
         s1_times.sort()
         s3_times.sort()
         tot_times.sort()
@@ -211,8 +216,11 @@ def run_benchmark(args: argparse.Namespace) -> int:
     if peak_vram is not None:
         print(f"Peak CUDA VRAM allocated: {peak_vram:.1f} MB")
 
-    suggested_timeout_ms = max(100, int(math.ceil((overall_s3_p95 * 2.5) / 50.0) * 50))
-    print(f"Suggested runtime.timeout_ms: {suggested_timeout_ms}")
+    if measured_tiers == 0:
+        print("Suggested runtime.timeout_ms: N/A (all tiers skipped)")
+    else:
+        suggested_timeout_ms = max(100, int(math.ceil((overall_s3_p95 * 2.5) / 50.0) * 50))
+        print(f"Suggested runtime.timeout_ms: {suggested_timeout_ms}")
     return 0
 
 

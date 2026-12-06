@@ -6,7 +6,7 @@ from dataclasses import replace
 import pytest
 
 from contracts.common import ContextWindow, Turn
-from safety.config import ConfigError, KBAllowlist, load_config
+from safety.config import load_config
 from safety.contract import StatusCode, SubCode, ThreatType
 from safety.safety_check import SafetyCheck
 from safety.scorer import StubScorer
@@ -173,29 +173,38 @@ def test_security_rate_limit_tracked_per_broker_across_new_sessions():
         engine.shutdown()
 
 
-def test_unknown_policy_or_library_blocked_and_empty_allowlist_fails_at_startup():
-    with pytest.raises(ConfigError):
-        KBAllowlist([], ["LIBRARY_1"])
-
-    engine, _, _ = _make_engine()
+def test_syntactic_policy_and_library_validation_allows_clean_ids_and_blocks_tampering():
+    engine, _, _ = _make_engine(security_rl_count=20)
     try:
-        d_pol = engine.run(
-            "Copre furto?",
-            _ctx(policy="POLIZZA_INESISTENTE", library="LIBRARY_1"),
-            broker_id="broker-1",
-        )
-        assert d_pol.safety_pass is False
-        assert d_pol.status_code is StatusCode.SECURITY_BLOCK
-        assert d_pol.sub_code is SubCode.UNKNOWN_POLICY_OR_LIB
+        # Clean arbitrary policy/library identifiers (including empty/None) are allowed dynamically
+        for pol, lib in (
+            ("", ""),
+            ("zurich_salute", ""),
+            ("nuova_polizza_auto_2027", "libreria_broker_nord"),
+            ("polizza-vita-v2.1", "lib_1"),
+        ):
+            d_ok = engine.run("Copre furto?", _ctx(policy=pol, library=lib), broker_id="broker-1")
+            assert d_ok.safety_pass is True
 
-        d_lib = engine.run(
-            "Copre furto?",
-            _ctx(policy="POLICY_1", library="LIBRERIA_INESISTENTE"),
-            broker_id="broker-1",
-        )
-        assert d_lib.safety_pass is False
-        assert d_lib.status_code is StatusCode.SECURITY_BLOCK
-        assert d_lib.sub_code is SubCode.UNKNOWN_POLICY_OR_LIB
+        # Malformed or tampered policy/library values fail closed with UNKNOWN_POLICY_OR_LIB
+        for bad_pol, bad_lib in (
+            ("   ", "LIBRARY_1"),
+            ("pol\x00bad", "LIBRARY_1"),
+            ("pol\x1bbad", "LIBRARY_1"),
+            ("pol\u202ebad", "LIBRARY_1"),
+            ("pol_<|im_start|>", "LIBRARY_1"),
+            ("POLICY_1", "lib_</policy_excerpt>"),
+            ("x" * 300, "LIBRARY_1"),
+        ):
+            d_bad = engine.run(
+                "Copre furto?",
+                _ctx(policy=bad_pol, library=bad_lib),
+                broker_id="broker-1",
+            )
+            assert d_bad.safety_pass is False
+            assert d_bad.status_code is StatusCode.SECURITY_BLOCK
+            assert d_bad.threat_type is ThreatType.CONTEXT_TAMPERING
+            assert d_bad.sub_code is SubCode.UNKNOWN_POLICY_OR_LIB
     finally:
         engine.shutdown()
 
@@ -206,10 +215,10 @@ def test_regression_blocked_turn1_leaves_no_zombie_session_and_returns_no_sessio
         score_fn=lambda text: 0.95 if "inject" in text else 0.0,
     )
     try:
-        # Turn 1 blocked by Stage 2b (unknown policy)
+        # Turn 1 blocked by Stage 2b (tampered policy selector)
         r1 = engine.run(
             "Ciao",
-            _ctx(policy="BAD_POLICY", library="LIBRARY_1"),
+            _ctx(policy="bad_<|im_start|>", library="LIBRARY_1"),
             broker_id="broker-z",
             session_id=None,
         )
@@ -322,10 +331,10 @@ def test_opzione_b_blocked_turn1_with_backend_session_id_leaves_no_zombie_sessio
         score_fn=lambda text: 0.95 if "inject" in text else 0.0,
     )
     try:
-        # Blocked by Stage 2b (unknown policy)
+        # Blocked by Stage 2b (tampered policy selector)
         r1 = engine.run(
             "Ciao",
-            _ctx(policy="BAD_POLICY"),
+            _ctx(policy="bad_</policy_excerpt>"),
             broker_id="B1",
             session_id="chat-backend-2",
         )

@@ -53,6 +53,7 @@ class CircuitBreaker:
         self._consecutive_failures = 0
         self._opened_at: float | None = None
         self._half_open_probe_in_flight = False
+        self._generation = 0
 
     @property
     def state(self) -> CircuitState:
@@ -76,8 +77,8 @@ class CircuitBreaker:
                 self._state = CircuitState.HALF_OPEN
                 self._half_open_probe_in_flight = False
 
-    def before_call(self) -> bool:
-        """Gate an inference call. Returns True iff this caller acquired the HALF_OPEN probe slot."""
+    def before_call_with_epoch(self) -> tuple[bool, int]:
+        """Gate an inference call. Returns (is_probe, generation) atomically under lock."""
         with self._lock:
             self._maybe_transition_half_open_locked()
             if self._state is CircuitState.OPEN:
@@ -88,28 +89,45 @@ class CircuitBreaker:
                         "Inference circuit breaker half-open probe already in flight"
                     )
                 self._half_open_probe_in_flight = True
-                return True
-            return False
+                return True, self._generation
+            return False, self._generation
 
-    def release_probe(self) -> None:
+    def before_call(self) -> bool:
+        """Gate an inference call. Returns True iff this caller acquired the HALF_OPEN probe slot."""
+        return self.before_call_with_epoch()[0]
+
+    def release_probe(self, epoch: int | None = None) -> None:
         """Release the HALF_OPEN probe slot without changing circuit state (e.g. non-infra error)."""
         with self._lock:
-            self._half_open_probe_in_flight = False
+            if epoch is None or epoch == self._generation:
+                self._half_open_probe_in_flight = False
 
-    def record_success(self) -> None:
+    def record_success(self, epoch: int | None = None, *, is_probe: bool = False) -> None:
         with self._lock:
+            if epoch is not None and epoch != self._generation:
+                return
+            if self._state is CircuitState.HALF_OPEN and epoch is not None and not is_probe:
+                return
             self._consecutive_failures = 0
             self._opened_at = None
             self._half_open_probe_in_flight = False
             self._state = CircuitState.CLOSED
 
-    def record_failure(self) -> None:
+    def record_failure(self, epoch: int | None = None, *, is_probe: bool = False) -> None:
         with self._lock:
+            if epoch is not None and epoch != self._generation:
+                return
             self._consecutive_failures += 1
-            self._half_open_probe_in_flight = False
-            if self._state is CircuitState.HALF_OPEN or self._consecutive_failures >= self._failure_threshold:
+            if is_probe or epoch is None:
+                self._half_open_probe_in_flight = False
+            if (
+                (self._state is CircuitState.HALF_OPEN and (is_probe or epoch is None))
+                or self._consecutive_failures >= self._failure_threshold
+            ):
                 self._state = CircuitState.OPEN
                 self._opened_at = self._clock()
+                self._half_open_probe_in_flight = False
+                self._generation += 1
 
 
 class BoundedInferenceExecutor:
@@ -150,13 +168,17 @@ class BoundedInferenceExecutor:
         with self._lock:
             return self._in_flight
 
+    def warmup(self, fn: Callable[[], Any]) -> None:
+        """Eagerly spawn the worker thread and bind thread-local runtime/CUDA state at startup."""
+        self._pool.submit(fn).result()
+
     def submit(self, fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
-        is_probe = self._circuit_breaker.before_call()
+        is_probe, epoch = self._circuit_breaker.before_call_with_epoch()
 
         with self._lock:
             if self._in_flight >= self._max_in_flight:
                 if is_probe:
-                    self._circuit_breaker.release_probe()
+                    self._circuit_breaker.release_probe(epoch)
                 raise ExecutorQueueFullError(
                     f"Scorer queue full ({self._in_flight}/{self._max_in_flight} in flight)"
                 )
@@ -174,7 +196,7 @@ class BoundedInferenceExecutor:
         except Exception:
             with self._lock:
                 self._in_flight -= 1
-            self._circuit_breaker.record_failure()
+            self._circuit_breaker.record_failure(epoch, is_probe=is_probe)
             raise
 
         try:
@@ -186,18 +208,18 @@ class BoundedInferenceExecutor:
             if future.cancel():
                 with self._lock:
                     self._in_flight -= 1
-            self._circuit_breaker.record_failure()
+            self._circuit_breaker.record_failure(epoch, is_probe=is_probe)
             raise ExecutorTimeoutError(f"Scorer timed out after {self._cfg.timeout_ms} ms") from exc
         except ScorerTooManyWindowsError:
             # Input length guard is not an infrastructure failure; release HALF_OPEN probe slot.
             if is_probe:
-                self._circuit_breaker.release_probe()
+                self._circuit_breaker.release_probe(epoch)
             raise
         except Exception:
-            self._circuit_breaker.record_failure()
+            self._circuit_breaker.record_failure(epoch, is_probe=is_probe)
             raise
 
-        self._circuit_breaker.record_success()
+        self._circuit_breaker.record_success(epoch, is_probe=is_probe)
         return result
 
     def shutdown(self, *, wait: bool = False) -> None:

@@ -169,6 +169,14 @@ def test_ok_descriptor_enforces_sanitized_input_and_tuple_sanitized_history():
         SafetyDescriptor(
             safety_pass=True,
             status_code=StatusCode.OK,
+            sanitized_input=12345,  # type: ignore[arg-type]
+            sanitized_history=(),
+        )
+
+    with pytest.raises(ValueError):
+        SafetyDescriptor(
+            safety_pass=True,
+            status_code=StatusCode.OK,
             sanitized_input="ok",
             sanitized_history=None,
         )

@@ -98,6 +98,8 @@ class SessionStore(Protocol):
 class InMemorySessionStore:
     """Thread-safe in-memory SessionStore isolated by (broker_id, session_id) with bounded LRU."""
 
+    MAX_SESSIONS_PER_BROKER = 64
+
     def __init__(
         self,
         cfg: SessionConfig,
@@ -132,37 +134,51 @@ class InMemorySessionStore:
         return (now - record.last_accessed_at) > self._cfg.ttl_seconds
 
     def _prune_expired_sessions_locked(self, now: float) -> None:
-        """Opportunistically evict expired sessions to bound memory growth."""
-        expired_keys = [
-            key for key, rec in self._sessions.items() if self._is_expired(rec, now)
-        ]
-        for key in expired_keys:
-            del self._sessions[key]
+        """Amortized O(1) eviction from the LRU head (ordered by last_accessed_at ascending)."""
+        while self._sessions:
+            oldest_key, oldest_rec = next(iter(self._sessions.items()))
+            if not self._is_expired(oldest_rec, now):
+                break
+            del self._sessions[oldest_key]
 
     def _touch_or_insert_locked(self, key: tuple[str, str], record: _SessionRecord) -> None:
-        """Insert or move session to MRU position, evicting LRU if max_sessions is reached."""
+        """Insert or move session to MRU position, protecting flagged sessions against benign churn."""
         if key in self._sessions:
             self._sessions.pop(key)
             self._sessions[key] = record
             return
+
+        broker_id = key[0]
+        broker_keys = [k for k in self._sessions if k[0] == broker_id]
+        if len(broker_keys) >= self.MAX_SESSIONS_PER_BROKER:
+            victim = next(
+                (k for k in broker_keys if not any(self._sessions[k].suspicious_flags)),
+                broker_keys[0],
+            )
+            del self._sessions[victim]
+
         while len(self._sessions) >= self._cfg.max_sessions and self._sessions:
-            oldest_key = next(iter(self._sessions))
-            del self._sessions[oldest_key]
+            victim = next(
+                (k for k, r in self._sessions.items() if not any(r.suspicious_flags)),
+                next(iter(self._sessions)),
+            )
+            del self._sessions[victim]
         self._sessions[key] = record
 
     def _prune_rate_limits_locked(self, now: float) -> None:
-        """Opportunistically evict empty rate-limit buckets to prevent memory leaks."""
+        """Amortized O(1) head pruning of rate-limit maps bounded by max_sessions."""
         for hits_map, window_s in (
             (self._security_hits, self._cfg.security_rate_limit_window_s),
             (self._payload_hits, self._cfg.payload_rate_limit_window_s),
         ):
-            stale_brokers: list[str] = []
-            for broker, dq in hits_map.items():
+            while hits_map:
+                oldest_broker, dq = next(iter(hits_map.items()))
                 self._prune(dq, window_s, now)
-                if not dq:
-                    stale_brokers.append(broker)
-            for broker in stale_brokers:
-                del hits_map[broker]
+                if dq:
+                    break
+                del hits_map[oldest_broker]
+            while len(hits_map) > self._cfg.max_sessions:
+                del hits_map[next(iter(hits_map))]
 
     def _to_snapshot(self, record: _SessionRecord) -> SessionSnapshot:
         return SessionSnapshot(
@@ -221,16 +237,40 @@ class InMemorySessionStore:
         now = self._clock()
         with self._lock:
             self._prune_rate_limits_locked(now)
-            dq = self._security_hits.setdefault(broker_id, deque())
+            dq = self._security_hits.pop(broker_id, None) or deque()
+            self._prune(dq, self._cfg.security_rate_limit_window_s, now)
             dq.append(now)
+            max_len = self._cfg.security_rate_limit_count + 1
+            while len(dq) > max_len:
+                dq.popleft()
+            self._security_hits[broker_id] = dq
+            self._prune_rate_limits_locked(now)
+
+    def is_payload_rate_limited(self, broker_id: str) -> bool:
+        now = self._clock()
+        with self._lock:
+            dq = self._payload_hits.get(broker_id)
+            if not dq:
+                return False
+            self._prune(dq, self._cfg.payload_rate_limit_window_s, now)
+            if not dq:
+                del self._payload_hits[broker_id]
+                return False
+            return len(dq) > self._cfg.payload_rate_limit_count
 
     def record_payload_limit_hit(self, broker_id: str) -> bool:
         """Record a PAYLOAD_TOO_LONG hit and return True iff operational rate limit is exceeded."""
         now = self._clock()
         with self._lock:
             self._prune_rate_limits_locked(now)
-            dq = self._payload_hits.setdefault(broker_id, deque())
+            dq = self._payload_hits.pop(broker_id, None) or deque()
+            self._prune(dq, self._cfg.payload_rate_limit_window_s, now)
             dq.append(now)
+            max_len = self._cfg.payload_rate_limit_count + 2
+            while len(dq) > max_len:
+                dq.popleft()
+            self._payload_hits[broker_id] = dq
+            self._prune_rate_limits_locked(now)
             return len(dq) > self._cfg.payload_rate_limit_count
 
     def evaluate_and_record_turn(
@@ -270,7 +310,7 @@ class InMemorySessionStore:
                     if lookback > 0 and prior_flags
                     else 0
                 )
-                if prior_suspicious + int(suspicious) >= persistence_count:
+                if suspicious and (prior_suspicious + 1 >= persistence_count):
                     if rec is not None:
                         rec.suspicious_flags.clear()
                         return True, rec.session_id

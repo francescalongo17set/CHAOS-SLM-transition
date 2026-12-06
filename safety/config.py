@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import os
 from pathlib import Path
+import re
 from typing import Any, Mapping, Optional, Sequence
 
 try:
@@ -13,8 +14,9 @@ except ImportError:
 
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().with_name("config.yaml")
+_HEX_REVISION_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 VALID_COMPOSITE_MODES = frozenset({"none", "single", "triple"})
-VALID_SCORER_PROVIDERS = frozenset({"stub", "prompt_guard_2", "horizon_small", "qwen3_guard_stream"})
+VALID_SCORER_PROVIDERS = frozenset({"stub", "prompt_guard_2", "horizon_small"})
 VALID_SCORER_DEVICES = frozenset({"auto", "cpu", "cuda"})
 VALID_SCORER_DTYPES = frozenset({"auto", "float32", "float16", "bfloat16"})
 DEFAULT_MALICIOUS_LABELS: tuple[str, ...] = (
@@ -224,16 +226,35 @@ def parse_yaml_stdlib(text: str) -> dict[str, Any]:
 
 
 def load_raw_yaml(text: str, *, use_stdlib_only: bool = False) -> dict[str, Any]:
-    """Load YAML text using PyYAML when installed, or the strict stdlib fallback."""
+    """Load YAML text with strict duplicate-key & YAML-1.2 scalar parity across environments."""
+    stdlib_parsed = parse_yaml_stdlib(text)
     if _pyyaml is not None and not use_stdlib_only:
+        class _UniqueKeySafeLoader(_pyyaml.SafeLoader):
+            pass
+
+        def _construct_mapping(loader: Any, node: Any, deep: bool = False) -> dict[Any, Any]:
+            mapping: dict[Any, Any] = {}
+            for key_node, value_node in node.value:
+                key = loader.construct_object(key_node, deep=deep)
+                if key in mapping:
+                    raise ConfigError(f"Duplicate YAML key {key!r}")
+                mapping[key] = loader.construct_object(value_node, deep=deep)
+            return mapping
+
+        _UniqueKeySafeLoader.add_constructor(
+            _pyyaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+            _construct_mapping,
+        )
         try:
-            parsed = _pyyaml.safe_load(text)
+            parsed = _pyyaml.load(text, Loader=_UniqueKeySafeLoader)
+        except ConfigError:
+            raise
         except Exception as exc:
             raise ConfigError(f"Invalid YAML syntax: {exc}") from exc
         if not isinstance(parsed, dict):
             raise ConfigError("YAML root must be a mapping")
         return parsed
-    return parse_yaml_stdlib(text)
+    return stdlib_parsed
 
 
 def _require_section(data: Mapping[str, Any], key: str) -> Mapping[str, Any]:
@@ -332,26 +353,6 @@ class RoutesConfig:
     def __post_init__(self) -> None:
         if not isinstance(self.static_response_route, str) or not self.static_response_route.strip():
             raise ConfigError("routes.static_response_route must be a non-empty string")
-
-
-@dataclass(frozen=True)
-class KBAllowlistConfig:
-    policies: tuple[str, ...]
-    libraries: tuple[str, ...]
-
-    def __post_init__(self) -> None:
-        if (
-            not isinstance(self.policies, tuple)
-            or not self.policies
-            or any(not isinstance(p, str) or not p.strip() for p in self.policies)
-        ):
-            raise ConfigError("kb_allowlist.policies must be a non-empty tuple of non-empty strings")
-        if (
-            not isinstance(self.libraries, tuple)
-            or not self.libraries
-            or any(not isinstance(lib, str) or not lib.strip() for lib in self.libraries)
-        ):
-            raise ConfigError("kb_allowlist.libraries must be a non-empty tuple of non-empty strings")
 
 
 @dataclass(frozen=True)
@@ -456,14 +457,23 @@ class ScorerConfig:
             )
         if not isinstance(self.model_path, str) or not self.model_path.strip():
             raise ConfigError("scorer.model_path must be a non-empty string")
-        if self.revision is not None and (not isinstance(self.revision, str) or not self.revision.strip()):
-            raise ConfigError("scorer.revision must be null or a non-empty commit SHA string")
+        if self.revision is not None and (
+            not isinstance(self.revision, str)
+            or not _HEX_REVISION_RE.match(self.revision.strip())
+        ):
+            raise ConfigError(
+                "scorer.revision must be null or a valid hexadecimal commit SHA (7-40 hex chars)"
+            )
         if not isinstance(self.trust_remote_code, bool):
             raise ConfigError("scorer.trust_remote_code must be a bool")
         if self.trust_remote_code and not self.revision:
             raise ConfigError("scorer.trust_remote_code=true requires a pinned scorer.revision commit SHA")
         if not isinstance(self.label_map_from_config, bool):
             raise ConfigError("scorer.label_map_from_config must be a bool")
+        if not self.label_map_from_config:
+            raise ConfigError(
+                "scorer.label_map_from_config=false is disallowed; dynamic id2label resolution is mandatory"
+            )
         if isinstance(self.window_tokens, bool) or not isinstance(self.window_tokens, int) or self.window_tokens < 2:
             raise ConfigError("scorer.window_tokens must be an int >= 2")
         if isinstance(self.stride_tokens, bool) or not isinstance(self.stride_tokens, int) or self.stride_tokens < 1:
@@ -518,43 +528,10 @@ class RuntimeConfig:
         _check_positive_int(self.circuit_breaker_reset_s, "runtime.circuit_breaker_reset_s", min_value=1)
 
 
-class KBAllowlist:
-    """Fail-fast KB allow-list for selected_policy and library existence validation."""
-
-    def __init__(self, policies: Sequence[str], libraries: Sequence[str]) -> None:
-        clean_policies = frozenset(p for p in policies if isinstance(p, str) and p.strip())
-        clean_libraries = frozenset(lib for lib in libraries if isinstance(lib, str) and lib.strip())
-        if not clean_policies:
-            raise ConfigError("KB allow-list policies must be non-empty")
-        if not clean_libraries:
-            raise ConfigError("KB allow-list libraries must be non-empty")
-        self._policies = clean_policies
-        self._libraries = clean_libraries
-
-    @property
-    def policies(self) -> frozenset[str]:
-        return self._policies
-
-    @property
-    def libraries(self) -> frozenset[str]:
-        return self._libraries
-
-    def is_valid(self, selected_policy: Optional[str], library: Optional[str]) -> bool:
-        """None or '' means no selection; any non-empty value must exist in the allow-list."""
-        if selected_policy is not None and selected_policy != "":
-            if not isinstance(selected_policy, str) or selected_policy not in self._policies:
-                return False
-        if library is not None and library != "":
-            if not isinstance(library, str) or library not in self._libraries:
-                return False
-        return True
-
-
 @dataclass(frozen=True)
 class SafetyConfig:
     limits: LimitsConfig
     routes: RoutesConfig
-    kb_allowlist: KBAllowlistConfig
     guards: GuardsConfig
     session: SessionConfig
     scorer: ScorerConfig
@@ -577,12 +554,6 @@ class SafetyConfig:
         rt = _require_section(data, "routes")
         routes = RoutesConfig(
             static_response_route=_require_str(rt, "static_response_route"),
-        )
-
-        kb = _require_section(data, "kb_allowlist")
-        kb_allowlist = KBAllowlistConfig(
-            policies=_require_str_tuple(kb, "policies", non_empty=True),
-            libraries=_require_str_tuple(kb, "libraries", non_empty=True),
         )
 
         grd = _require_section(data, "guards")
@@ -631,8 +602,14 @@ class SafetyConfig:
             raise ConfigError(f"Unsupported scorer.provider: {provider!r}")
         allow_stub = _require_bool(sc, "allow_stub") if "allow_stub" in sc else True
         revision = sc.get("revision")
-        if revision is not None and (not isinstance(revision, str) or not revision.strip()):
-            raise ConfigError("scorer.revision must be null or a non-empty commit SHA string")
+        if revision is not None and (
+            not isinstance(revision, str) or not _HEX_REVISION_RE.match(revision.strip())
+        ):
+            raise ConfigError(
+                "scorer.revision must be null or a valid hexadecimal commit SHA (7-40 hex chars)"
+            )
+        if isinstance(revision, str):
+            revision = revision.strip()
         trust_remote_code = _require_bool(sc, "trust_remote_code")
         if trust_remote_code and not revision:
             raise ConfigError("scorer.trust_remote_code=true requires a pinned scorer.revision commit SHA")
@@ -694,7 +671,6 @@ class SafetyConfig:
         return cls(
             limits=limits,
             routes=routes,
-            kb_allowlist=kb_allowlist,
             guards=guards,
             session=session,
             scorer=scorer,

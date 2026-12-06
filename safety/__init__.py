@@ -5,8 +5,14 @@ to the `safety.run` submodule required by `pipeline/run.py`.
 """
 from __future__ import annotations
 
-from safety.config import ConfigError, KBAllowlist, SafetyConfig, load_config
-from safety.contract import SafetyDescriptor, StatusCode, SubCode, ThreatType
+from safety.config import ConfigError, SafetyConfig, load_config
+from safety.contract import (
+    ChunkSafetyResult,
+    SafetyDescriptor,
+    StatusCode,
+    SubCode,
+    ThreatType,
+)
 from safety.guards import sanitize_assistant_output
 from safety.safety_check import SafetyCheck
 from safety.scorer import (
@@ -20,10 +26,10 @@ from safety.scorer import (
 from safety.session import InMemorySessionStore, SessionStore
 
 __all__ = [
+    "ChunkSafetyResult",
     "ConfigError",
     "HFSequenceScorer",
     "InMemorySessionStore",
-    "KBAllowlist",
     "PromptGuard2Scorer",
     "SafetyCheck",
     "SafetyConfig",

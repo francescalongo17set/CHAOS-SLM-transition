@@ -2,15 +2,14 @@
 from __future__ import annotations
 
 import math
-import re
+import threading
+import unicodedata
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Callable, Optional, Sequence
 
 from safety.config import ConfigError, ScorerConfig
-from safety.unicode_views import contains_non_latin_letters, to_skeleton
-
-_TOKEN_RE = re.compile(r"\w+|[^\w\s]", re.UNICODE)
+from safety.unicode_views import needs_skeleton_view, to_skeleton
 
 
 class ScorerTooManyWindowsError(RuntimeError):
@@ -39,6 +38,8 @@ class Scorer(ABC):
         question_nfkc: str,
         history_user_nfkc: Sequence[str],
         decoded_candidates: Sequence[str],
+        max_windows: Optional[int] = None,
+        score_full_history: bool = False,
     ) -> ScoreOutput:
         """Return max risk score in [0.0, 1.0] across question, composite, and decoded windows."""
 
@@ -60,14 +61,32 @@ class StubScorer(Scorer):
     ) -> None:
         if not math.isfinite(default_score) or not (0.0 <= default_score <= 1.0):
             raise ValueError("default_score must be finite and in [0.0, 1.0]")
+        if not cfg.label_map_from_config:
+            raise ConfigError(
+                "scorer.label_map_from_config=false is disallowed; dynamic id2label resolution is mandatory"
+            )
         self._cfg = cfg
         self._default_score = default_score
         self._score_fn = score_fn
 
     def _tokenize(self, text: str) -> tuple[list[int], list[str]]:
-        tokens = _TOKEN_RE.findall(text)
-        ids = list(range(len(tokens)))
-        return ids, tokens
+        tokens: list[str] = []
+        buf: list[str] = []
+        for ch in text:
+            if ch.isspace():
+                if buf:
+                    tokens.append("".join(buf))
+                    buf.clear()
+            elif ch == "_" or ch.isalnum() or unicodedata.category(ch).startswith("M"):
+                buf.append(ch)
+            else:
+                if buf:
+                    tokens.append("".join(buf))
+                    buf.clear()
+                tokens.append(ch)
+        if buf:
+            tokens.append("".join(buf))
+        return list(range(len(tokens))), tokens
 
     def _slice_windows(self, tokens: Sequence[str]) -> list[list[str]]:
         if not tokens:
@@ -130,12 +149,22 @@ class StubScorer(Scorer):
             raise ValueError(f"Scorer returned out-of-range score: {raw}")
         return raw
 
+    def _covered_history_tail_len(self, has_question: bool) -> int:
+        if not has_question or self._cfg.composite_mode == "none" or self._cfg.window_tokens < 2:
+            return 0
+        win = self._cfg.window_tokens
+        if self._cfg.composite_mode == "single":
+            return win // 2
+        return win - max(1, win // 4)
+
     def score_request(
         self,
         *,
         question_nfkc: str,
         history_user_nfkc: Sequence[str],
         decoded_candidates: Sequence[str],
+        max_windows: Optional[int] = None,
+        score_full_history: bool = False,
     ) -> ScoreOutput:
         _, q_tokens = self._tokenize(question_nfkc)
         all_windows: list[str] = [" ".join(w) for w in self._slice_windows(q_tokens)]
@@ -143,6 +172,16 @@ class StubScorer(Scorer):
         if history_user_nfkc:
             joined_history = " ".join(history_user_nfkc)
             _, h_tokens = self._tokenize(joined_history)
+            if score_full_history and h_tokens:
+                covered = self._covered_history_tail_len(bool(q_tokens))
+                if len(h_tokens) > covered:
+                    prefix_end = (
+                        min(len(h_tokens), len(h_tokens) - covered + self._cfg.stride_tokens)
+                        if covered > 0
+                        else len(h_tokens)
+                    )
+                    for h_win in self._slice_windows(h_tokens[:prefix_end]):
+                        all_windows.append(" ".join(h_win))
             for comp in self._build_composite_windows(h_tokens, q_tokens):
                 all_windows.append(" ".join(comp))
 
@@ -151,27 +190,26 @@ class StubScorer(Scorer):
             for c_win in self._slice_windows(c_tokens):
                 all_windows.append(" ".join(c_win))
 
-        if len(all_windows) > self._cfg.max_scorer_windows:
+        skeleton_windows: list[str] = [
+            to_skeleton(w) for w in all_windows if needs_skeleton_view(w)
+        ]
+        total_windows = all_windows + skeleton_windows
+
+        effective_max_windows = (
+            self._cfg.max_scorer_windows if max_windows is None else max_windows
+        )
+        if len(total_windows) > effective_max_windows:
             raise ScorerTooManyWindowsError(
-                f"Window count {len(all_windows)} exceeds max_scorer_windows={self._cfg.max_scorer_windows}"
+                f"Window count {len(total_windows)} exceeds max_scorer_windows={effective_max_windows}"
             )
 
-        scores: list[float] = []
-        skeleton_checked = 0
-        for window_text in all_windows:
-            score = self._eval_text(window_text)
-            if contains_non_latin_letters(window_text):
-                skeleton_checked += 1
-                skel_score = self._eval_text(to_skeleton(window_text))
-                score = max(score, skel_score)
-            scores.append(score)
-
+        scores = [self._eval_text(window_text) for window_text in total_windows]
         max_score = max(scores) if scores else 0.0
         return ScoreOutput(
             max_score=max_score,
             window_scores=tuple(scores),
-            window_count=len(all_windows),
-            skeleton_windows_checked=skeleton_checked,
+            window_count=len(total_windows),
+            skeleton_windows_checked=len(skeleton_windows),
         )
 
 
@@ -334,7 +372,12 @@ class HFSequenceScorer(Scorer):
         tokenizer: Any = None,
         model: Any = None,
     ) -> None:
+        if not cfg.label_map_from_config:
+            raise ConfigError(
+                "scorer.label_map_from_config=false is disallowed; dynamic id2label resolution is mandatory"
+            )
         self._cfg = cfg
+        self._tok_lock = threading.Lock()
         self._torch: Any = None
         self._device: str = "cpu"
         self._dtype: Any = None
@@ -393,14 +436,18 @@ class HFSequenceScorer(Scorer):
         self._pad_id = 0 if pad_id is None else pad_id
 
         overhead = (1 if self._cls_id is not None else 0) + (1 if self._sep_id is not None else 0)
+        if cfg.window_tokens <= overhead:
+            raise ConfigError(
+                f"scorer.window_tokens ({cfg.window_tokens}) must exceed special-token overhead ({overhead})"
+            )
+        self._content_window = max(1, cfg.window_tokens - overhead)
         max_pos = getattr(getattr(model, "config", None), "max_position_embeddings", None)
         if isinstance(max_pos, int) and not isinstance(max_pos, bool) and max_pos > 0:
-            if cfg.window_tokens + overhead > max_pos:
+            if (self._content_window + overhead) > max_pos:
                 raise ConfigError(
-                    f"scorer.window_tokens ({cfg.window_tokens}) + special tokens ({overhead}) = "
-                    f"{cfg.window_tokens + overhead} exceeds model.config.max_position_embeddings ({max_pos})"
+                    f"Effective window ({self._content_window} content + {overhead} special = "
+                    f"{self._content_window + overhead}) exceeds model.config.max_position_embeddings ({max_pos})"
                 )
-        self._content_window = max(1, cfg.window_tokens - overhead)
         self._content_stride = min(cfg.stride_tokens, self._content_window)
         self._warmup()
 
@@ -408,7 +455,12 @@ class HFSequenceScorer(Scorer):
         if self._torch is None:
             return
         torch = self._torch
-        dummy_content = [self._pad_id] * min(2, self._content_window)
+        if callable(self._tokenizer):
+            try:
+                self._encode_with_offsets("Warmup check.")
+            except Exception:
+                pass
+        dummy_content = [self._pad_id] * min(32, self._content_window)
         dummy_ids = self._wrap_chunk(dummy_content) or [self._pad_id]
         try:
             with torch.inference_mode():
@@ -420,6 +472,13 @@ class HFSequenceScorer(Scorer):
                     raise ConfigError(
                         "HFSequenceScorer warm-up produced non-finite logits (NaN/Inf)"
                     )
+                probs = torch.softmax(logits.float(), dim=-1)
+                mal_probs = probs[:, list(self._malicious_indices)].sum(dim=-1)
+                if not bool(torch.isfinite(mal_probs).all().item()):
+                    raise ConfigError(
+                        "HFSequenceScorer warm-up produced non-finite probabilities (NaN/Inf)"
+                    )
+                _ = mal_probs.detach().cpu().tolist()
                 if self._device.startswith("cuda") and torch.cuda.is_available():
                     torch.cuda.synchronize()
         except ConfigError:
@@ -448,7 +507,8 @@ class HFSequenceScorer(Scorer):
         if getattr(self._tokenizer, "is_fast", False):
             kwargs["return_offsets_mapping"] = True
 
-        encoded = self._tokenizer(text, **kwargs)
+        with self._tok_lock:
+            encoded = self._tokenizer(text, **kwargs)
         raw_ids = encoded["input_ids"] if isinstance(encoded, dict) or hasattr(encoded, "__getitem__") else encoded
         if raw_ids and isinstance(raw_ids[0], list):
             raw_ids = raw_ids[0]
@@ -458,7 +518,12 @@ class HFSequenceScorer(Scorer):
         if isinstance(encoded, dict) or (hasattr(encoded, "get") and callable(encoded.get)):
             raw_off = encoded.get("offset_mapping")
             if raw_off is not None:
-                if raw_off and isinstance(raw_off[0], list):
+                if (
+                    raw_off
+                    and isinstance(raw_off[0], (list, tuple))
+                    and raw_off[0]
+                    and isinstance(raw_off[0][0], (list, tuple))
+                ):
                     raw_off = raw_off[0]
                 offsets = [(int(pair[0]), int(pair[1])) for pair in raw_off]
         return ids, offsets
@@ -533,7 +598,8 @@ class HFSequenceScorer(Scorer):
         if span is not None:
             return source_text[span[0] : span[1]]
         if hasattr(self._tokenizer, "decode"):
-            return str(self._tokenizer.decode(list(chunk_ids), skip_special_tokens=True))
+            with self._tok_lock:
+                return str(self._tokenizer.decode(list(chunk_ids), skip_special_tokens=True))
         return None
 
     def _wrap_chunk(self, chunk_ids: Sequence[int]) -> list[int]:
@@ -599,12 +665,22 @@ class HFSequenceScorer(Scorer):
 
         return _python_softmax_malicious_probs(logits_rows, self._malicious_indices)
 
+    def _covered_history_tail_len(self, has_question: bool) -> int:
+        if not has_question or self._cfg.composite_mode == "none" or self._content_window < 2:
+            return 0
+        win = self._content_window
+        if self._cfg.composite_mode == "single":
+            return win // 2
+        return win - max(1, win // 4)
+
     def score_request(
         self,
         *,
         question_nfkc: str,
         history_user_nfkc: Sequence[str],
         decoded_candidates: Sequence[str],
+        max_windows: Optional[int] = None,
+        score_full_history: bool = False,
     ) -> ScoreOutput:
         all_chunks: list[list[int]] = []
         skeleton_chunks: list[list[int]] = []
@@ -612,16 +688,16 @@ class HFSequenceScorer(Scorer):
 
         # 1. Question windows
         q_ids, q_offsets = self._encode_with_offsets(question_nfkc)
-        q_has_non_latin = contains_non_latin_letters(question_nfkc)
+        q_needs_skel = needs_skeleton_view(question_nfkc)
         q_windows = self._slice_id_windows(q_ids, q_offsets)
         q_fallback_skeleton_needed = False
         for chunk_ids, span in q_windows:
             all_chunks.append(chunk_ids)
-            if q_has_non_latin:
+            if q_needs_skel:
                 win_text = self._extract_chunk_text_if_needed(chunk_ids, question_nfkc, span)
                 if win_text is None:
                     q_fallback_skeleton_needed = True
-                elif contains_non_latin_letters(win_text):
+                elif needs_skeleton_view(win_text):
                     skel_ids, _ = self._encode_with_offsets(to_skeleton(win_text))
                     for sk_chunk, _ in self._slice_id_windows(skel_ids):
                         skeleton_windows_checked += 1
@@ -633,27 +709,48 @@ class HFSequenceScorer(Scorer):
                 skeleton_windows_checked += 1
                 skeleton_chunks.append(sk_chunk)
 
-        # 2. Composite junction windows (history_user_nfkc tail + question_nfkc head)
+        # 2. History prefix windows (when score_full_history=True) + Composite junction windows
         if history_user_nfkc:
             joined_history = " ".join(history_user_nfkc)
-            h_ids, _ = self._encode_with_offsets(joined_history)
+            h_ids, h_offsets = self._encode_with_offsets(joined_history)
+            h_needs_skel = needs_skeleton_view(joined_history)
+
+            if score_full_history and h_ids:
+                covered = self._covered_history_tail_len(bool(q_ids))
+                if len(h_ids) > covered:
+                    prefix_end = (
+                        min(len(h_ids), len(h_ids) - covered + self._content_stride)
+                        if covered > 0
+                        else len(h_ids)
+                    )
+                    h_prefix_ids = h_ids[:prefix_end]
+                    h_prefix_offsets = h_offsets[:prefix_end] if h_offsets is not None else None
+                    h_fallback_skel = False
+                    for h_chunk, h_span in self._slice_id_windows(h_prefix_ids, h_prefix_offsets):
+                        all_chunks.append(h_chunk)
+                        if h_needs_skel:
+                            h_text = self._extract_chunk_text_if_needed(h_chunk, joined_history, h_span)
+                            if h_text is None:
+                                h_fallback_skel = True
+                            elif needs_skeleton_view(h_text):
+                                sk_h_ids, _ = self._encode_with_offsets(to_skeleton(h_text))
+                                for sk_chunk, _ in self._slice_id_windows(sk_h_ids):
+                                    skeleton_windows_checked += 1
+                                    skeleton_chunks.append(sk_chunk)
+                    if h_fallback_skel:
+                        sk_full_h, _ = self._encode_with_offsets(to_skeleton(joined_history))
+                        for sk_chunk, _ in self._slice_id_windows(sk_full_h[:prefix_end]):
+                            skeleton_windows_checked += 1
+                            skeleton_chunks.append(sk_chunk)
+
             comp_windows = self._build_composite_windows(h_ids, q_ids)
-            comp_has_non_latin = q_has_non_latin or contains_non_latin_letters(joined_history)
-            comp_fallback_needed = False
+            comp_needs_skel = q_needs_skel or h_needs_skel
             for comp_ids in comp_windows:
                 all_chunks.append(comp_ids)
-                if comp_has_non_latin:
-                    if hasattr(self._tokenizer, "decode"):
-                        comp_text = str(self._tokenizer.decode(comp_ids, skip_special_tokens=True))
-                        if contains_non_latin_letters(comp_text):
-                            skel_ids, _ = self._encode_with_offsets(to_skeleton(comp_text))
-                            for sk_chunk, _ in self._slice_id_windows(skel_ids):
-                                skeleton_windows_checked += 1
-                                skeleton_chunks.append(sk_chunk)
-                    else:
-                        comp_fallback_needed = True
 
-            if comp_fallback_needed:
+            if comp_windows and comp_needs_skel:
+                # Build composite skeleton windows directly from pre-skeletonized text
+                # (never via tokenizer.decode(..., skip_special_tokens=True) which strips [UNK]).
                 skel_h_ids, _ = self._encode_with_offsets(to_skeleton(joined_history))
                 skel_q_ids, _ = self._encode_with_offsets(to_skeleton(question_nfkc))
                 for sk_comp in self._build_composite_windows(skel_h_ids, skel_q_ids):
@@ -663,15 +760,15 @@ class HFSequenceScorer(Scorer):
         # 3. Decoded Base64/Hex candidates from Stage 1
         for candidate in decoded_candidates:
             c_ids, c_offsets = self._encode_with_offsets(candidate)
-            c_has_non_latin = contains_non_latin_letters(candidate)
+            c_needs_skel = needs_skeleton_view(candidate)
             c_fallback = False
             for c_chunk, c_span in self._slice_id_windows(c_ids, c_offsets):
                 all_chunks.append(c_chunk)
-                if c_has_non_latin:
+                if c_needs_skel:
                     c_text = self._extract_chunk_text_if_needed(c_chunk, candidate, c_span)
                     if c_text is None:
                         c_fallback = True
-                    elif contains_non_latin_letters(c_text):
+                    elif needs_skeleton_view(c_text):
                         skel_ids, _ = self._encode_with_offsets(to_skeleton(c_text))
                         for sk_chunk, _ in self._slice_id_windows(skel_ids):
                             skeleton_windows_checked += 1
@@ -684,9 +781,12 @@ class HFSequenceScorer(Scorer):
 
         all_chunks.extend(skeleton_chunks)
 
-        if len(all_chunks) > self._cfg.max_scorer_windows:
+        effective_max_windows = (
+            self._cfg.max_scorer_windows if max_windows is None else max_windows
+        )
+        if len(all_chunks) > effective_max_windows:
             raise ScorerTooManyWindowsError(
-                f"Window count {len(all_chunks)} exceeds max_scorer_windows={self._cfg.max_scorer_windows}"
+                f"Window count {len(all_chunks)} exceeds max_scorer_windows={effective_max_windows}"
             )
 
         scores: list[float] = []

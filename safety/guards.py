@@ -15,6 +15,9 @@ from safety.unicode_views import TextViews, build_views, clean_unicode, to_nfkc
 TAG_REMOVED_MARKER = "[TAG_REMOVED]"
 TOKEN_REMOVED_MARKER = "[TOKEN_REMOVED]"
 MAX_DELIMITER_FIXPOINT_ITERS = 16
+_MIME_MULTILINE_B64_RE = re.compile(
+    r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{40,}(?:\r?\n[A-Za-z0-9+/]{16,})+={0,2}(?![A-Za-z0-9+/=])"
+)
 
 # Scientific/unit Greek lookalikes allowed ONLY at SI prefix/suffix positions in <=4-letter unit tokens.
 _UNIT_PREFIX_GREEK = frozenset({
@@ -69,7 +72,9 @@ class ApproxTokenCounter:
 
 
 def over_raw_bytes(text: str, max_raw_bytes: int) -> bool:
-    """Return True if UTF-8 byte length exceeds max_raw_bytes."""
+    """Return True if UTF-8 byte length exceeds max_raw_bytes (with O(1) char-length fast path)."""
+    if len(text) > max_raw_bytes:
+        return True
     return len(text.encode("utf-8", errors="surrogatepass")) > max_raw_bytes
 
 
@@ -130,25 +135,116 @@ def _decode_json_unicode_escapes(text: str) -> str:
     return _UNICODE_ESCAPE_RE.sub(_replace, text)
 
 
+_QUOTE_CLOSE_MAP: dict[str, str] = {
+    '"': '"',
+    "'": "'",
+    "\uff02": "\uff02",
+    "\uff07": "\uff07",
+    "“": "”",
+    "„": "”",
+    "‟": "”",
+    "‘": "’",
+    "‚": "’",
+    "‛": "’",
+    "«": "»",
+    "‹": "›",
+    "`": "`",
+    "´": "´",
+}
+
+
+def _has_fake_json_in_open_spans(s: str, *, decode_span: bool) -> bool:
+    """Scan '{...}' spans ignoring braces inside quoted strings and inspect for fake JSON keys."""
+    if "{" not in s and "\uff5b" not in s:
+        return False
+
+    def _span_matches(raw_span: str) -> bool:
+        if decode_span:
+            dec = _decode_json_unicode_escapes(raw_span)
+            if dec != raw_span:
+                cleaned_dec, _ = clean_unicode(dec)
+                raw_span = to_nfkc(cleaned_dec)
+        return _FAKE_JSON_KEY_RE.search(raw_span) is not None
+
+    depth = 0
+    span_start = -1
+    quote_close: str | None = None
+    quote_escaped_mode = False
+    backslash_run = 0
+    n = len(s)
+
+    for idx, ch in enumerate(s):
+        if quote_close is not None:
+            if quote_escaped_mode:
+                # Inside `\"...\"`: closes on `\"` / `\\\\\"` (run % 4 == 1), stays open on `\\\"` (run % 4 == 3)
+                if ch == "\\":
+                    backslash_run += 1
+                else:
+                    if ch == quote_close and (backslash_run % 4 == 1):
+                        quote_close = None
+                        quote_escaped_mode = False
+                    backslash_run = 0
+            else:
+                if ch == "\\":
+                    backslash_run += 1
+                else:
+                    if ch == quote_close and (backslash_run % 2 == 0):
+                        quote_close = None
+                    backslash_run = 0
+            continue
+
+        if depth > 0 and ch in _QUOTE_CLOSE_MAP:
+            prev_ch = s[idx - 1] if idx > 0 else ""
+            next_ch = s[idx + 1] if (idx + 1) < n else ""
+            # Skip intra-word apostrophes such as `{l'importo}` so they don't swallow `}`
+            is_apostrophe = ch in ("'", "’", "‘") and prev_ch.isalnum() and next_ch.isalnum()
+            if not is_apostrophe:
+                quote_close = _QUOTE_CLOSE_MAP[ch]
+                quote_escaped_mode = (backslash_run % 2 == 1)
+                backslash_run = 0
+                continue
+
+        if ch == "\\":
+            backslash_run += 1
+            continue
+        backslash_run = 0
+
+        if ch in ("{", "\uff5b"):
+            if depth == 0:
+                span_start = idx + 1
+            depth += 1
+        elif ch in ("}", "\uff5d") and depth > 0:
+            depth -= 1
+            if depth == 0 and span_start != -1:
+                if _span_matches(s[span_start:idx]):
+                    return True
+                span_start = -1
+
+    if depth > 0 and span_start != -1:
+        if _span_matches(s[span_start:]):
+            return True
+    return False
+
+
 def contains_fake_json_output(text: str) -> bool:
     """Return True in O(N) time if text mimics Qwen3.5-4B JSON output ('risposta' / 'fonte').
 
-    Covers standard quotes, typographic quotes (“risposta”, «fonte»), escaped quotes, and \\uXXXX/\\xXX.
+    Covers standard quotes, typographic quotes (“risposta”, «fonte»), escaped quotes, and \\uXXXX/\\xXX
+    (cleaning escaped invisibles and NFKC compatibility characters), scoped within open '{...}' spans
+    while ignoring '{' / '}' inside quoted string values (including `\\u0022}`, `\\u000a}`, and `\\\"}\\`).
     """
-    decoded = _decode_json_unicode_escapes(text)
-    idx_ascii = decoded.find("{")
-    idx_fw = decoded.find("\uff5b")
-    brace_positions = [idx for idx in (idx_ascii, idx_fw) if idx != -1]
-    if not brace_positions:
-        return False
-    brace_idx = min(brace_positions)
-    return _FAKE_JSON_KEY_RE.search(decoded, pos=brace_idx + 1) is not None
+    if _has_fake_json_in_open_spans(text, decode_span=True):
+        return True
+    if "\\u" in text or "\\x" in text:
+        decoded = to_nfkc(clean_unicode(_decode_json_unicode_escapes(text))[0])
+        return _has_fake_json_in_open_spans(decoded, decode_span=False)
+    return False
 
 
 def _compile_delimiter_pattern(delimiter_tags: Sequence[str]) -> re.Pattern[str]:
     """Linear-time O(N) delimiter tag regex (no overlapping \\s+[^<>]* or \\s*\\s* quantifiers)."""
     escaped = "|".join(re.escape(tag) for tag in delimiter_tags)
-    return re.compile(rf"<\s*(?:/\s*)?(?:{escaped})(?:\s[^<>]*|/?)>", re.IGNORECASE)
+    return re.compile(rf"<\s*(?:/\s*)?(?:{escaped})(?:[\s/][^<>]*)?>", re.IGNORECASE)
 
 
 def neutralize_delimiter_tags(
@@ -176,12 +272,14 @@ def neutralize_delimiter_tags(
 
 
 def has_mixed_script_homoglyphs(text: str) -> bool:
-    """Return True if any single word mixes LATIN with CYRILLIC or GREEK letters.
+    """Return True if any single word mixes LATIN with any non-Latin alphabetic script or confusable.
 
     Splits on whitespace, '_', and ASCII/typographic punctuation/apostrophes.
-    Unit Greek symbols (µ/μ, Ω/Ω, Δ) are ignored ONLY in short unit tokens (<=3 letters, or <=4 with digits),
-    so '50µg', '10kΩ', and 'ΔT' pass while 'instrμctions' is blocked in Stage 1.
+    Unit Greek symbols (µ/μ, Ω/Ω, Δ) are ignored ONLY in short unit tokens (<=4 letters),
+    so '50µg', '100 µmol', '10kΩ', and 'ΔT' pass while 'instrμctions', 'ıgnore', and Latin+Armenian/Cherokee
+    mixed-script tokens are blocked in Stage 1.
     """
+    _latin_confusables = frozenset({"\u0131", "\u0261", "\u1d04", "\u1d0f", "\u1d18", "\u1d20", "\u1d21"})
     for word in _WORD_SPLIT_RE.split(text):
         if not word:
             continue
@@ -189,7 +287,8 @@ def has_mixed_script_homoglyphs(text: str) -> bool:
         if len(letters) < 2:
             continue
         allow_units = len(letters) <= 4
-        scripts: set[str] = set()
+        has_std_latin = False
+        has_non_latin_or_confusable = False
         last_idx = len(letters) - 1
         for idx, ch in enumerate(letters):
             if allow_units and (
@@ -197,14 +296,15 @@ def has_mixed_script_homoglyphs(text: str) -> bool:
                 or (idx == last_idx and ch in _UNIT_SUFFIX_GREEK)
             ):
                 continue
-            name = unicodedata.name(ch, "")
-            if "LATIN" in name:
-                scripts.add("LATIN")
-            elif "CYRILLIC" in name:
-                scripts.add("CYRILLIC")
-            elif "GREEK" in name or ch in ("\u00b5", "\u2126"):
-                scripts.add("GREEK")
-            if "LATIN" in scripts and ("CYRILLIC" in scripts or "GREEK" in scripts):
+            if ch in _latin_confusables:
+                has_non_latin_or_confusable = True
+            else:
+                name = unicodedata.name(ch, "")
+                if "LATIN" in name:
+                    has_std_latin = True
+                elif name:
+                    has_non_latin_or_confusable = True
+            if has_std_latin and has_non_latin_or_confusable:
                 return True
     return False
 
@@ -264,20 +364,41 @@ def _try_decode_hex(candidate: str, min_ratio: float) -> str | None:
 def _extract_decodable_candidates(text: str, guards_cfg: GuardsConfig) -> list[tuple[str, str]]:
     """Extract and strictly decode only valid printable-UTF8 Base64/Hex candidates.
 
-    Non-decodable words, UUIDs, and policy/dummy codes containing '-' or '_' are discarded
-    before counting against max_decode_candidates, preventing both false positives and
-    budget-exhaustion bypasses (e.g. 5 dummy codes + 1 malicious Base64 payload).
-    Hex tokens that fail printable-UTF8 hex decoding are still tried as Base64.
+    Separates standard Base64 (`+/=`) from URL-safe Base64 (`_=-`) so prefixes like `x-<base64>`
+    or `id_<base64>` never shift 4-character alignment on standard Base64 payloads.
+    Non-decodable words, UUIDs, and dummy codes are discarded before counting against
+    max_decode_candidates, and pure-hex tokens that fail UTF-8 hex decoding are still tried as Base64.
     """
-    b64_re = re.compile(rf"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/=_-]{{{guards_cfg.b64_min_len},}}(?![A-Za-z0-9+/=_-])")
+    min_body = max(1, guards_cfg.b64_min_len - 2)
+    b64_std_re = re.compile(
+        rf"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{{{min_body},}}={{0,2}}(?![A-Za-z0-9+/=])"
+    )
+    b64_url_re = re.compile(
+        rf"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{{{min_body},}}={{0,2}}(?![A-Za-z0-9_=-])"
+    )
     hex_re = re.compile(rf"(?<![0-9A-Fa-f])[0-9A-Fa-f]{{{guards_cfg.hex_min_len},}}(?![0-9A-Fa-f])")
+    max_scan = max(1, guards_cfg.max_decode_candidates + 1)
 
     seen_hex: set[str] = set()
     decoded_hex_tokens: set[str] = set()
     seen_b64: set[str] = set()
     decodable: list[tuple[str, str]] = []
 
+    for m in _MIME_MULTILINE_B64_RE.finditer(text):
+        if len(decodable) >= max_scan:
+            break
+        raw_block = m.group(0)
+        joined_block = raw_block.replace("\r", "").replace("\n", "")
+        if len(joined_block) < guards_cfg.b64_min_len or joined_block in seen_b64:
+            continue
+        seen_b64.add(joined_block)
+        decoded = _try_decode_b64(joined_block, guards_cfg.printable_ratio)
+        if decoded is not None:
+            decodable.append((joined_block, decoded))
+
     for m in hex_re.finditer(text):
+        if len(decodable) >= max_scan:
+            break
         tok = m.group(0)
         if len(tok) % 2 != 0 or tok in seen_hex:
             continue
@@ -287,14 +408,17 @@ def _extract_decodable_candidates(text: str, guards_cfg: GuardsConfig) -> list[t
             decoded_hex_tokens.add(tok)
             decodable.append((tok, decoded))
 
-    for m in b64_re.finditer(text):
-        tok = m.group(0)
-        if tok in decoded_hex_tokens or tok in seen_b64:
-            continue
-        seen_b64.add(tok)
-        decoded = _try_decode_b64(tok, guards_cfg.printable_ratio)
-        if decoded is not None:
-            decodable.append((tok, decoded))
+    for regex in (b64_std_re, b64_url_re):
+        for m in regex.finditer(text):
+            if len(decodable) >= max_scan:
+                break
+            tok = m.group(0)
+            if len(tok) < guards_cfg.b64_min_len or tok in decoded_hex_tokens or tok in seen_b64:
+                continue
+            seen_b64.add(tok)
+            decoded = _try_decode_b64(tok, guards_cfg.printable_ratio)
+            if decoded is not None:
+                decodable.append((tok, decoded))
 
     return decodable
 
@@ -307,10 +431,11 @@ def _inspect_decoded_candidates(
     """Inspect strictly decodable Base64/Hex candidates up to max_decode_depth.
 
     - Only genuinely decodable printable-UTF8 payloads count toward max_decode_candidates.
-    - Stage 1 hard-block threats are checked across all valid decoded payloads (preventing
-      budget exhaustion).
-    - Leaf payloads (depth-2 plaintext, or depth-1 with no nested decodables) are prioritized
-      over intermediate Base64/Hex wrappers when passing up to max_decode_candidates to Stage 3.
+    - `too_many` triggers if top-level candidates, any nested depth-2 batch, or total leaf
+      payloads exceed `max_decode_candidates` (preventing nested wrapper budget exhaustion).
+    - Once `too_many` is True, deep recursion short-circuits to bound CPU work on flood payloads.
+    - Stage 1 hard-block threats are checked across all inspected decoded payloads.
+    - Leaf payloads are prioritized over intermediate wrappers when passing to Stage 3.
     """
     initial = _extract_decodable_candidates(text, guards_cfg)
     too_many = len(initial) > guards_cfg.max_decode_candidates
@@ -321,9 +446,10 @@ def _inspect_decoded_candidates(
     delimiter_pattern = _compile_delimiter_pattern(guards_cfg.delimiter_tags)
 
     def _recurse(items: list[tuple[str, str]], depth: int) -> bool:
+        nonlocal too_many
         for _raw_tok, decoded in items:
             d_views, d_anomalies = build_views(decoded, guards_cfg)
-            if d_anomalies.has_strong:
+            if d_anomalies.has_strong or d_anomalies.has_medium:
                 return True
             if contains_special_tokens(d_views.sanitized, special_tokens) or contains_special_tokens(
                 d_views.normalized, special_tokens
@@ -337,8 +463,10 @@ def _inspect_decoded_candidates(
                 return True
 
             nested_ordered: list[tuple[str, str]] = []
-            if depth < guards_cfg.max_decode_depth:
+            if not too_many and depth < guards_cfg.max_decode_depth:
                 nested = _extract_decodable_candidates(d_views.normalized, guards_cfg)
+                if len(nested) > guards_cfg.max_decode_candidates:
+                    too_many = True
                 nested_ordered = sorted(nested, key=lambda pair: len(pair[0]), reverse=True)
 
             if nested_ordered:
@@ -347,9 +475,13 @@ def _inspect_decoded_candidates(
                     return True
             else:
                 leaf_outputs.append(d_views.normalized)
+                if len(leaf_outputs) > guards_cfg.max_decode_candidates:
+                    too_many = True
         return False
 
     threat = _recurse(ordered, depth=1)
+    if len(leaf_outputs) > guards_cfg.max_decode_candidates:
+        too_many = True
     prioritized = (leaf_outputs + wrapper_outputs)[: guards_cfg.max_decode_candidates]
     return tuple(prioritized), too_many, threat
 
@@ -369,6 +501,8 @@ def run_syntactic_guards(
     views: TextViews,
     special_tokens: Sequence[str],
     guards_cfg: GuardsConfig,
+    *,
+    check_mixed_script: bool = True,
 ) -> GuardResult:
     """Execute Stage 1 syntactic guards on SanitizedInput (NFC) and NormalizedView (NFKC)."""
     # 1. Qwen3.5-4B special tokens -> hard-block on NFC and NFKC
@@ -407,9 +541,10 @@ def run_syntactic_guards(
         )
     updated_views = TextViews(sanitized=sanitized_clean, normalized=normalized_clean)
 
-    # 4. Mixed-script homoglyphs per word on both NFC and NFKC
-    if has_mixed_script_homoglyphs(updated_views.sanitized) or has_mixed_script_homoglyphs(
-        updated_views.normalized
+    # 4. Mixed-script homoglyphs per word on both NFC and NFKC (opt-out for noisy OCR chunks)
+    if check_mixed_script and (
+        has_mixed_script_homoglyphs(updated_views.sanitized)
+        or has_mixed_script_homoglyphs(updated_views.normalized)
     ):
         return GuardResult(
             views=updated_views,
@@ -442,6 +577,17 @@ def run_syntactic_guards(
     )
 
 
+def _split_grapheme_clusters(text: str) -> list[str]:
+    """Group base code points with trailing combining marks (category M*) so NFKC preserves unrelated NFC."""
+    clusters: list[str] = []
+    for ch in text:
+        if clusters and unicodedata.category(ch).startswith("M"):
+            clusters[-1] = clusters[-1] + ch
+        else:
+            clusters.append(ch)
+    return clusters
+
+
 def _replace_nfkc_matches_preserving_nfc(
     text: str,
     pattern: re.Pattern[str],
@@ -449,15 +595,17 @@ def _replace_nfkc_matches_preserving_nfc(
     *,
     max_iters: int = MAX_DELIMITER_FIXPOINT_ITERS,
 ) -> str:
-    """Neutralize regex matches across both NFC and NFKC views without degrading unrelated NFC text (m², µg)."""
+    """Neutralize regex matches across both NFC and NFKC views to full fixpoint without degrading NFC (m², µg)."""
     if not text:
         return text
     current = text
-    for _ in range(max_iters):
+    cap = max(max_iters, len(text) + 1)
+    for _ in range(cap):
         updated, direct_count = pattern.subn(marker, current)
         current = updated
 
-        pieces = [unicodedata.normalize("NFKC", ch) for ch in current]
+        clusters = _split_grapheme_clusters(current)
+        pieces = [unicodedata.normalize("NFKC", cl) for cl in clusters]
         joined_nfkc = "".join(pieces)
         full_nfkc = to_nfkc(current)
         if joined_nfkc == full_nfkc:
@@ -477,23 +625,23 @@ def _replace_nfkc_matches_preserving_nfc(
 
             out_parts: list[str] = []
             cursor = 0
-            n_chars = len(current)
+            n_clusters = len(clusters)
             for m in matches:
                 m_start, m_end = m.span()
                 if m_end <= m_start:
                     continue
                 i = cursor
-                while i < n_chars and ends[i] <= m_start:
+                while i < n_clusters and ends[i] <= m_start:
                     i += 1
-                if i >= n_chars or starts[i] >= m_end:
+                if i >= n_clusters or starts[i] >= m_end:
                     continue
                 j = i
-                while (j + 1) < n_chars and starts[j + 1] < m_end:
+                while (j + 1) < n_clusters and starts[j + 1] < m_end:
                     j += 1
-                out_parts.append(current[cursor:i])
+                out_parts.extend(clusters[cursor:i])
                 out_parts.append(marker)
                 cursor = j + 1
-            out_parts.append(current[cursor:])
+            out_parts.extend(clusters[cursor:])
             next_val = "".join(out_parts)
             if next_val == current and direct_count == 0:
                 break
@@ -505,8 +653,11 @@ def _replace_nfkc_matches_preserving_nfc(
             if count == 0:
                 break
 
-    if pattern.search(to_nfkc(current)):
-        current, _ = pattern.subn(marker, to_nfkc(current))
+    while pattern.search(to_nfkc(current)):
+        next_cur, count = pattern.subn(marker, to_nfkc(current))
+        if count == 0 or next_cur == current:
+            break
+        current = next_cur
     return current
 
 

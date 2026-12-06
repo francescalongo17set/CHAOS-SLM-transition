@@ -9,7 +9,6 @@ import pytest
 from safety.config import (
     DEFAULT_CONFIG_PATH,
     ConfigError,
-    KBAllowlist,
     SafetyConfig,
     load_config,
     load_raw_yaml,
@@ -30,13 +29,7 @@ def test_stdlib_yaml_parses_default_config_and_matches_pyyaml_if_installed():
     assert cfg.limits.max_raw_bytes == 16384
     assert cfg.limits.max_question_tokens == 1024
     assert cfg.routes.static_response_route == "static_response"
-    assert cfg.kb_allowlist.policies == (
-        "POLICY_1",
-        "zurich_salute",
-        "generali_immagina_adesso",
-        "zurich_impresa",
-    )
-    assert cfg.kb_allowlist.libraries == ("LIBRARY_1",)
+    assert not hasattr(cfg, "kb_allowlist")
     assert "broker_question" in cfg.guards.delimiter_tags
     assert "<|im_start|>" in cfg.guards.qwen_special_tokens
     assert cfg.session.persistence_enabled is True
@@ -107,21 +100,16 @@ def test_empty_delimiter_tags_fails_fast():
         SafetyConfig.from_dict(data)
 
 
-def test_empty_kb_allowlist_fails_fast():
+def test_dead_provider_and_label_map_false_fail_fast():
     data = copy.deepcopy(_base_config_dict())
-    data["kb_allowlist"]["policies"] = []
-    with pytest.raises(ConfigError, match="policies"):
+    data["scorer"]["provider"] = "qwen3_guard_stream"
+    with pytest.raises(ConfigError, match="provider"):
         SafetyConfig.from_dict(data)
 
     data2 = copy.deepcopy(_base_config_dict())
-    data2["kb_allowlist"]["libraries"] = []
-    with pytest.raises(ConfigError, match="libraries"):
+    data2["scorer"]["label_map_from_config"] = False
+    with pytest.raises(ConfigError, match="label_map_from_config"):
         SafetyConfig.from_dict(data2)
-
-    with pytest.raises(ConfigError):
-        KBAllowlist([], ["LIBRARY_1"])
-    with pytest.raises(ConfigError):
-        KBAllowlist(["POLICY_1"], [])
 
 
 @pytest.mark.parametrize(
@@ -187,15 +175,9 @@ def test_invalid_limits_and_modes_fail_fast():
             SafetyConfig.from_dict(bad_data)
 
 
-def test_kb_allowlist_empty_selection_vs_unknown():
-    allow = KBAllowlist(["POLICY_1"], ["LIBRARY_1"])
-    assert allow.is_valid(None, None) is True
-    assert allow.is_valid("", "") is True
-    assert allow.is_valid("POLICY_1", "LIBRARY_1") is True
-    assert allow.is_valid("POLICY_1", "") is True
-    assert allow.is_valid("UNKNOWN_POLICY", "LIBRARY_1") is False
-    assert allow.is_valid("POLICY_1", "UNKNOWN_LIB") is False
-    assert allow.is_valid("   ", "") is False
+def test_kb_allowlist_removed_from_default_yaml():
+    raw = _base_config_dict()
+    assert "kb_allowlist" not in raw
 
 
 def test_regression_yaml_double_quoted_utf8_preserved_without_mojibake():
@@ -226,6 +208,10 @@ def test_regression_scorer_config_post_init_validates_invariants():
         replace(cfg.scorer, tau_low=0.9, tau=0.8)
     with pytest.raises(ConfigError, match="allow_stub"):
         replace(cfg.scorer, provider="stub", allow_stub=False)
+    with pytest.raises(ConfigError, match="label_map_from_config"):
+        replace(cfg.scorer, label_map_from_config=False)
+    with pytest.raises(ConfigError, match="provider"):
+        replace(cfg.scorer, provider="qwen3_guard_stream")
     with pytest.raises(ConfigError, match="max_sessions"):
         replace(cfg.session, max_sessions=0)
     with pytest.raises(ConfigError, match="max_raw_bytes"):

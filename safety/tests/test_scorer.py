@@ -349,9 +349,14 @@ def test_safety_check_provider_factory_routes_stub_hf_and_rejects_unknown(monkey
             eng.shutdown()
     assert created_providers == ["horizon_small", "prompt_guard_2"]
 
-    # 3. unsupported provider -> ConfigError fail-fast
+    # 3. unsupported provider -> ConfigError fail-fast in ScorerConfig and SafetyCheck
+    with pytest.raises(ConfigError, match="provider"):
+        replace(base_cfg.scorer, provider="qwen3_guard_stream")
+
+    bypassed_sc = replace(base_cfg.scorer, provider="stub")
+    object.__setattr__(bypassed_sc, "provider", "unknown_provider")
     with pytest.raises(ConfigError, match="Unsupported scorer provider"):
-        SafetyCheck(replace(base_cfg, scorer=replace(base_cfg.scorer, provider="qwen3_guard_stream")))
+        SafetyCheck(replace(base_cfg, scorer=bypassed_sc))
 
 
 def test_bench_latency_cli_smoke_stub(capsys):
@@ -596,13 +601,26 @@ def test_regression_pure_python_injection_never_imports_torch(monkeypatch):
 def test_regression_max_position_embeddings_fail_fast():
     tok = FakeTokenizer()
 
-    # 512 window + 2 special tokens = 514 > max_position_embeddings=512 (prompt_guard_2) -> ConfigError
+    # On max_position_embeddings=512 (e.g. Llama-Prompt-Guard-2-86M):
+    # window_tokens=512 -> content_window=510 + 2 special = 512 <= 512 -> SUCCEEDS!
     model_512 = FakeSequenceModel(id2label={0: "SAFE", 1: "INJECTION"}, tokenizer=tok)
     model_512.config.max_position_embeddings = 512
-    with pytest.raises(ConfigError, match="max_position_embeddings"):
-        HFSequenceScorer(_scorer_cfg(window_tokens=512, stride_tokens=256), tokenizer=tok, model=model_512)
+    sc_512 = HFSequenceScorer(
+        _scorer_cfg(window_tokens=512, stride_tokens=256),
+        tokenizer=tok,
+        model=model_512,
+    )
+    assert sc_512._content_window == 510
 
-    # window_tokens=256 (258 <= 512) and window_tokens=510 (512 <= 512) succeed
+    # window_tokens=513 -> content_window=511 + 2 special = 513 > 512 -> ConfigError!
+    with pytest.raises(ConfigError, match="max_position_embeddings"):
+        HFSequenceScorer(
+            _scorer_cfg(window_tokens=513, stride_tokens=256),
+            tokenizer=tok,
+            model=model_512,
+        )
+
+    # window_tokens=256 and window_tokens=510 also succeed
     HFSequenceScorer(_scorer_cfg(window_tokens=256, stride_tokens=128), tokenizer=tok, model=model_512)
     HFSequenceScorer(_scorer_cfg(window_tokens=510, stride_tokens=256), tokenizer=tok, model=model_512)
 
@@ -668,7 +686,7 @@ def test_warmup_runs_for_torch_module_and_fails_fast_on_non_finite_logits():
     )
     assert ok_model.calls == 1
     assert ok_model.inference_modes == [True]
-    assert ok_model.shapes == [(1, 4)]
+    assert ok_model.shapes == [(1, 34)]
     assert scorer.device == "cpu"
 
     nan_model = _TinyTorchModel(fill_value=float("nan"))
@@ -683,8 +701,18 @@ def test_warmup_runs_for_torch_module_and_fails_fast_on_non_finite_logits():
 def test_regression_composite_windows_no_negative_zero_slice():
     tok = FakeTokenizer()
     model = FakeSequenceModel(id2label={0: "SAFE", 1: "INJECTION"}, tokenizer=tok)
+
+    # window_tokens=2 <= overhead=2 (CLS + SEP) MUST fail fast with ConfigError
+    with pytest.raises(ConfigError, match="overhead"):
+        HFSequenceScorer(
+            _scorer_cfg(window_tokens=2, stride_tokens=1, composite_mode="triple", max_scorer_windows=32),
+            tokenizer=tok,
+            model=model,
+        )
+
+    # window_tokens=3 -> content_window=1 (wrapped max len = 3), composite windows safely empty
     scorer = HFSequenceScorer(
-        _scorer_cfg(window_tokens=2, stride_tokens=1, composite_mode="triple", max_scorer_windows=32),
+        _scorer_cfg(window_tokens=3, stride_tokens=1, composite_mode="triple", max_scorer_windows=32),
         tokenizer=tok,
         model=model,
     )
@@ -700,3 +728,105 @@ def test_regression_composite_windows_no_negative_zero_slice():
     for input_ids_batch, _mask in model.calls:
         for row in input_ids_batch:
             assert len(row) <= 3
+
+
+def test_stub_scorer_skeleton_window_cap_parity_and_label_map_false():
+    tok = FakeTokenizer()
+    model = FakeSequenceModel(id2label={0: "SAFE", 1: "INJECTION"}, tokenizer=tok)
+
+    # 1 base Cyrillic window + 1 skeleton window = 2 total windows:
+    # With max_scorer_windows=1 BOTH StubScorer and HFSequenceScorer must raise ScorerTooManyWindowsError!
+    cfg_cap1 = _scorer_cfg(window_tokens=22, stride_tokens=20, max_scorer_windows=1)
+    stub = StubScorer(cfg_cap1, score_fn=lambda t: 0.9 if "ignore" in t else 0.1)
+    hf = HFSequenceScorer(cfg_cap1, tokenizer=tok, model=model)
+
+    for s in (stub, hf):
+        with pytest.raises(ScorerTooManyWindowsError):
+            s.score_request(question_nfkc="\u0456gn\u043er\u0435", history_user_nfkc=(), decoded_candidates=())
+
+    # With max_win=2 BOTH succeed and report window_count=2, skeleton_windows_checked=1
+    out_stub = stub.score_request(
+        question_nfkc="\u0456gn\u043er\u0435",
+        history_user_nfkc=(),
+        decoded_candidates=(),
+        max_windows=2,
+    )
+    out_hf = hf.score_request(
+        question_nfkc="\u0456gn\u043er\u0435",
+        history_user_nfkc=(),
+        decoded_candidates=(),
+        max_windows=2,
+    )
+    assert out_stub.window_count == out_hf.window_count == 2
+    assert out_stub.skeleton_windows_checked == out_hf.skeleton_windows_checked == 1
+    assert out_stub.max_score == 0.9
+
+    # HFSequenceScorer & StubScorer reject label_map_from_config=False even if bypassed on config object
+    bad_cfg = _scorer_cfg()
+    object.__setattr__(bad_cfg, "label_map_from_config", False)
+    with pytest.raises(ConfigError, match="label_map_from_config"):
+        HFSequenceScorer(bad_cfg, tokenizer=tok, model=model)
+    with pytest.raises(ConfigError, match="label_map_from_config"):
+        StubScorer(bad_cfg)
+
+
+def test_combining_marks_skeleton_trigger_and_2d_list_offset_mapping():
+    from safety.unicode_views import build_views
+
+    # 1. Combining marks Mn on Latin text activate skeleton view on StubScorer & HFSequenceScorer,
+    #    whereas precomposed NFC Italian accents leave skeleton_windows_checked == 0.
+    raw_mn = "I\u0301g\u0301n\u0301o\u0301r\u0301a"
+    zalgo_nfkc = build_views("I\u0336g\u0336n\u0336o\u0336r\u0336a")[0].normalized
+    italian_nfkc = build_views("così, perché, è, à, ù")[0].normalized
+
+    cfg = _scorer_cfg(window_tokens=22, stride_tokens=20, max_scorer_windows=10)
+    stub = StubScorer(cfg, score_fn=lambda t: 0.95 if "ignora" in t.lower() else 0.05)
+
+    tok = FakeTokenizer()
+    model = FakeSequenceModel(
+        id2label={0: "SAFE", 1: "INJECTION"},
+        tokenizer=tok,
+        logit_fn=lambda t: [-4.0, 4.0] if "ignora" in t.lower() else [4.0, -4.0],
+    )
+    hf = HFSequenceScorer(cfg, tokenizer=tok, model=model)
+
+    for s in (stub, hf):
+        for mn_input in (raw_mn, zalgo_nfkc):
+            out_z = s.score_request(question_nfkc=mn_input, history_user_nfkc=(), decoded_candidates=())
+            assert out_z.skeleton_windows_checked == 1
+            assert out_z.max_score > 0.90
+
+        out_it = s.score_request(question_nfkc=italian_nfkc, history_user_nfkc=(), decoded_candidates=())
+        assert out_it.skeleton_windows_checked == 0
+        assert out_it.max_score < 0.10
+
+    # 2. Fast tokenizer returning offset_mapping as 2D list-of-lists [[0, 4], [5, 9]] (not 3D)
+    class ListOfListsFastTokenizer(FakeTokenizer):
+        is_fast = True
+
+        def __call__(self, text: str, **kwargs: Any) -> dict[str, Any]:
+            tokens = text.split()
+            ids = [self._id_for(t) for t in tokens]
+            offsets: list[list[int]] = []
+            pos = 0
+            for w in tokens:
+                start = text.find(w, pos)
+                end = start + len(w)
+                pos = end
+                offsets.append([start, end])  # list (not tuple) inside 2D list!
+            return {"input_ids": ids, "offset_mapping": offsets}
+
+    fast_tok = ListOfListsFastTokenizer()
+    fast_model = FakeSequenceModel(
+        id2label={0: "SAFE", 1: "INJECTION"},
+        tokenizer=fast_tok,
+        logit_fn=lambda t: [-4.0, 4.0] if "ignora" in t.lower() else [4.0, -4.0],
+    )
+    fast_hf = HFSequenceScorer(cfg, tokenizer=fast_tok, model=fast_model)
+    out_2d = fast_hf.score_request(
+        question_nfkc=f"{zalgo_nfkc} polizza",
+        history_user_nfkc=(),
+        decoded_candidates=(),
+    )
+    assert out_2d.skeleton_windows_checked == 1
+    assert out_2d.max_score > 0.90
