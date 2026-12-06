@@ -50,3 +50,14 @@ def test_modal_is_the_default_and_needs_a_key(monkeypatch):
     from contracts.lightweight import LightweightIn
     with pytest.raises(RuntimeError, match="LIGHTWEIGHT_API_KEY"):
         w.run(LightweightIn("q", ContextWindow()))
+
+
+def test_sources_carry_title_page_section(monkeypatch):
+    fake(monkeypatch, json.dumps({"risposta": "2 giorni", "fonte": "x", "chunk_ids": ["zurich_salute_p012_c03"]}))
+    s = w.write("q", R).answer.sources[0]
+    assert (s.title, s.page, s.section) == ("Zurich Salute", 12, "A > B")
+
+
+def test_attachment_source_has_no_title():
+    s = w._source("att:", Hit("abc_p002_c01", "abc123", 1.0, 2, "", "t"))
+    assert (s.title, s.page, s.section) == ("", 2, "")

@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from typing import Optional
 
 
 @dataclass(frozen=True)
@@ -20,6 +21,9 @@ class ContextWindow:
 class Source:
     id: str
     text: str
+    title: str = ""  # readable document title; empty when unknown
+    page: Optional[int] = None
+    section: str = ""
 
 
 @dataclass(frozen=True)

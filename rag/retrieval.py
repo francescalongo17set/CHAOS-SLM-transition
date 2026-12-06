@@ -9,6 +9,13 @@ from rag.kb import KnowledgeBase, default_kb
 
 log = logging.getLogger("rag")
 
+TITLES = {"zurich_salute": "Zurich Salute", "generali_immagina_adesso": "Generali Immagina Adesso"}
+
+
+def doc_title(doc_id: str) -> str:
+    """Readable title of a knowledge-base document: the known title, else the id with spaces."""
+    return TITLES.get(doc_id, doc_id.replace("_", " ").title())
+
 
 def _hits(results) -> list[Hit]:
     return [Hit(c.chunk_id, c.doc_id, round(s, 4), c.page, c.section_path, c.text) for c, s in results]

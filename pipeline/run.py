@@ -26,9 +26,19 @@ from contracts.quick_reply import QuickReplyIn
 from contracts.safety import SafetyIn
 from contracts.verification import VerificationIn
 from pipeline.context import build_context
+from quick_reply.templates import refusal
 
 log = logging.getLogger("pipeline")
-REFUSAL = "Non posso aiutarti con questa richiesta."
+REFUSAL = "Non posso aiutarti con questa richiesta."  # terse fallback for safety blocks without a user_message
+INSURANCE_WORDS = ("polizz", "assicur", "sinistr", "franchigi", "massimal", "premio", "copertur", "garanzi", "risarcim",
+                   "indennizz", "esclusion", "clausol", "contraent", "broker", "danni", "danno", "pdf", "document", "contratt")
+
+
+def off_topic(question: str) -> bool:
+    """Cheap rule: no insurance vocabulary at all."""
+    q = question.lower()
+    return not any(w in q for w in INSURANCE_WORDS)
+
 BRANCHES = {
     "quick_reply": (quick_reply.run, QuickReplyIn),
     "lightweight": (lightweight.src.run, LightweightIn),
@@ -92,7 +102,7 @@ def run_detailed(question: str, context: ContextWindow = ContextWindow()) -> Res
     route = decision.route
     if route == "refuse":
         _done(route, t0)
-        return Result(Answer(REFUSAL), route, checked.status_code, decision.confidence)
+        return Result(Answer(refusal(off_topic(question))), route, checked.status_code, decision.confidence)
     system, in_type = BRANCHES[route]
     t = time.perf_counter()
     out = system.run(in_type(question, context))

@@ -46,7 +46,7 @@ Invalid body: 400 `{"error": "Invalid question or context"}`. `KnowledgeBaseMiss
 {"route": "quick|out_of_scope|lightweight|agentic|safety",
  "status": "answered|review|refused",
  "answer": "text",
- "sources": [{"documentId": "zurich_salute", "sectionId": "zurich_salute_p012_c03"}],
+ "sources": [{"documentId": "zurich_salute", "sectionId": "zurich_salute_p012_c03", "chunkId": "...", "excerpt": "...", "title": "Zurich Salute", "page": 12, "section": "Art. 4.2"}],
  "verification": "not_applicable|unavailable|passed|failed"}
 ```
 
@@ -90,9 +90,13 @@ React 19 single-page app (`src/main.jsx`, `client.js`, `library.js`, `style.css`
 
 `attachmentIds`, and (via the removed picker) `policyId`. The UI also keeps `status`, `route` and `sources` on assistant messages in `history`; the backend keeps only `role` and `text`.
 
-### Build output is committed
+### Citations
 
-`ui/navisio-policy-desk/dist/server/index.js` is tracked in git. After changing `src/` or `server/`, run `npm run build` and commit the result, or the deployed handler and the source diverge. See [known-issues.md](known-issues.md).
+`Source` (`contracts/common.py`) is `id`, `text` plus three optional fields: `title`, `page`, `section` (empty by default, so id-only sources still work). In the API each source carries `documentId`, `sectionId`, `chunkId`, `excerpt` and, only when set, `title` (string), `page` (integer) and `section` (string); the proxy rejects a wrong type but accepts absent keys. The lightweight route fills them from the retrieval hit (`page`, `section_path`) and `rag.retrieval.doc_title` (the single doc id to title lookup). The chip reads `Title · p. N · Section`; with no section it shows title and page; with none of the three it falls back to `§ <sectionId>`. Uploaded documents: page and section are filled, `title` is empty (the chunk stores a hash as document id, not the filename; ingestion would have to store it).
+
+### Build output is not committed
+
+`ui/navisio-policy-desk/dist/` is generated and **not tracked** (decision, Dec 2026, issue #29): the prototype only runs locally and nothing deploys from the committed file, so keeping it only caused merge conflicts. `npm start` and `npm test` run `npm run build` first (`prestart`, `pretest`), and `make dev` / `make frontend` build too. If a deploy target appears, its pipeline must run `npm ci && npm run build`.
 
 ## Other front-end files
 

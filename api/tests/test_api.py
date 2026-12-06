@@ -93,3 +93,15 @@ def test_policies_come_from_the_knowledge_base(client, knowledge_base):
     pol = client.get("/policies").json()["policies"]
     assert [x["id"] for x in pol] == ["pol"]
     assert [s["id"] for s in pol[0]["documents"][0]["sections"]] == ["pol_p001_c01", "pol_p002_c01"]
+
+
+def test_source_defaults_and_ui_mapping():
+    from api.mapping import to_ui_source
+    from contracts.common import Source
+    old = Source("kb:zurich_salute_p012_c03", "t")
+    assert (old.title, old.page, old.section) == ("", None, "")
+    assert set(to_ui_source(old)) == {"documentId", "sectionId", "chunkId", "excerpt"}  # id-only sources unchanged
+    rich = to_ui_source(Source("kb:zurich_salute_p012_c03", "t", "Zurich Salute", 12, "A > B"))
+    assert (rich["title"], rich["page"], rich["section"]) == ("Zurich Salute", 12, "A > B")
+    assert rich["documentId"] == "zurich_salute"
+    assert ui_accepts({"status": "answered", "route": "lightweight", "answer": "x", "verification": "passed", "sources": [rich]})
