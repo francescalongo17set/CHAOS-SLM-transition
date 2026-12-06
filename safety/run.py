@@ -39,7 +39,7 @@ __all__ = [
     "scan_document_chunks",
 ]
 
-MAX_CHUNKS_PER_BATCH = 512
+MAX_CHUNKS_PER_BATCH = 2048
 SEAM_EDGE_CHARS = 512
 
 _ENGINE_LOCK = threading.Lock()
