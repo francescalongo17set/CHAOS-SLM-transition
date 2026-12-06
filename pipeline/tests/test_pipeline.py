@@ -10,6 +10,8 @@ import pytest
 import pipeline.run as p
 from contracts.orchestrator import ROUTES, OrchestratorOut
 from contracts.safety import SafetyOut
+from quick_reply import templates as quick_reply_templates
+from quick_reply.templates import REFUSAL_GENERIC, refusal
 
 ROOT = Path(__file__).resolve().parents[2]
 SYSTEMS = {  # top-level import name -> folder
@@ -28,11 +30,20 @@ def test_every_route(monkeypatch, knowledge_base, route):
     monkeypatch.setattr(p.orch.run, "run", lambda x: OrchestratorOut(route, "test", 1.0))
     text = p.run("q").text
     if route == "refuse":
-        assert text == p.REFUSAL
+        assert text == refusal(True)  # "q" has no insurance vocabulary
+    elif route == "quick_reply":
+        assert text == quick_reply_templates.FALLBACK  # "q" matches no rule
     elif route == "lightweight":
         assert text.startswith("[lightweight stub]")  # real retrieval, stub writer
     else:
         assert text == f"[{route} stub] not implemented yet"
+
+
+def test_refuse_route_reasons(monkeypatch):
+    monkeypatch.setattr(p.orch.run, "run", lambda x: OrchestratorOut("refuse", "test", 1.0))
+    assert p.run("Chi ha vinto il campionato?").text == refusal(True)
+    insurance = p.run("La polizza copre il furto?").text
+    assert insurance == refusal(False) and insurance.startswith(REFUSAL_GENERIC) and "\n- " in insurance
 
 
 def test_blocked_never_reaches_orchestrator(monkeypatch):
