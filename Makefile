@@ -21,7 +21,54 @@ HF_REPO ?= antoniop-dev/laya-ft-multilingual-a
 HF_REV  ?= e144dc592b3cffc653104599ae452eb59aeaf2d3
 export PYTHONPATH := .:orchestrator/src
 
-.PHONY: help setup kb data data-push update-check update e2e dev stub backend backend-stub frontend model install test check-kb
+# What is real and what is stubbed (docs/running-locally.md). Choose per block, or start from a PRESET and override single blocks:
+#   make dev ROUTER=laya|modal|stub  EMBEDDER=modal|bge|fake  WRITER=modal|stub  SAFETY=stub|local|prompt_guard_2
+#   make dev PRESET=hosted   router, embedder and writer on Modal, safety guard in this process
+#   make dev PRESET=offline  router, embedder and safety guard in this process, stub writer (no credentials, no network after the downloads)
+#   make dev PRESET=ui       stub router, writer and safety (embedder as in .env)
+# Unset blocks keep what .env or the defaults say. `make stack` prints the result and what each choice needs.
+ifneq ($(PRESET),)
+$(if $(filter hosted offline ui,$(PRESET)),,$(error PRESET must be hosted, offline or ui))
+endif
+ifeq ($(PRESET),hosted)
+ROUTER ?= modal
+EMBEDDER ?= modal
+WRITER ?= modal
+SAFETY ?= local
+endif
+ifeq ($(PRESET),offline)
+ROUTER ?= laya
+EMBEDDER ?= bge
+WRITER ?= stub
+SAFETY ?= local
+endif
+ifeq ($(PRESET),ui)
+ROUTER ?= stub
+WRITER ?= stub
+SAFETY ?= stub
+endif
+ifneq ($(ROUTER),)
+$(if $(filter laya modal stub,$(ROUTER)),,$(error ROUTER must be laya, modal or stub))
+export ORCH_BACKEND := $(ROUTER)
+endif
+ifneq ($(EMBEDDER),)
+$(if $(filter modal bge fake,$(EMBEDDER)),,$(error EMBEDDER must be modal, bge or fake))
+export RAG_EMBEDDER := $(EMBEDDER)
+endif
+ifneq ($(WRITER),)
+$(if $(filter modal stub,$(WRITER)),,$(error WRITER must be modal or stub))
+export LIGHTWEIGHT_BACKEND := $(WRITER)
+endif
+ifneq ($(SAFETY),)
+SAFETY_KIND := $(if $(filter local,$(SAFETY)),horizon_small,$(SAFETY))
+$(if $(filter stub horizon_small prompt_guard_2,$(SAFETY_KIND)),,$(error SAFETY must be stub, local (horizon_small) or prompt_guard_2))
+export SAFETY_SCORER := $(SAFETY_KIND)
+ifneq ($(SAFETY_KIND),stub)
+export SAFETY_TIMEOUT_MS ?= 2000  # CPU: the guard takes 20-350 ms per request; the committed 300 ms is for a GPU
+endif
+endif
+
+.PHONY: help stack safety-model setup kb data data-push update-check update e2e dev stub backend backend-stub frontend model install test check-kb
 
 help:
 	@echo "make setup         one-off: .venv + pinned Python deps (requirements-lock.txt) + npm ci"
@@ -31,13 +78,16 @@ help:
 	@echo "make update-check   report which pinned Hugging Face assets have a newer revision"
 	@echo "make update         same, and rewrite every reference to the latest revision (the GitHub workflow update-assets does this)"
 	@echo "make e2e Q=\"...\"   one question through the whole hosted flow; prints answer, citations and the link of each hosted part"
-	@echo "make dev           backend (real router) + UI, Ctrl-C stops both"
-	@echo "make stub          same, but with the stub router (no model needed)"
+	@echo "make dev           backend + UI, Ctrl-C stops both. Choose what is real or stubbed: ROUTER= EMBEDDER= WRITER= SAFETY= or PRESET=hosted|offline|ui (see below)"
+	@echo "make stub          same, with the stub router (no model needed)"
+	@echo "make stack         print which blocks are real or stubbed, where they run and what is missing (also printed by dev / backend)"
+	@echo "make safety-model  one-off: download the safety guard (about 560 MB) and the Qwen tokenizer, for SAFETY=local"
 	@echo "make backend       only the API on :8000   (backend-stub: stub router); tau tuner at /tuner"
 	@echo "make frontend      only the UI on :3000 (builds first)"
 	@echo "make model         one-off: copy (or download from Hugging Face) the router checkpoint to $(MODEL)"
 	@echo "make install       npm ci for the UI"
 	@echo "make test          Python tests + UI tests"
+	@echo "Examples: make dev PRESET=hosted | make dev PRESET=offline WRITER=modal | make dev ROUTER=stub SAFETY=local"
 
 # Guard used by every target that starts the backend. First syncs the knowledge base to the revision pinned in .env (Hugging Face);
 # offline, it falls back to the local copy. Fails early, with the fix, instead of starting a backend whose lightweight route cannot answer.
@@ -78,21 +128,29 @@ e2e:
 
 # Real router + real knowledge base + UI. Stops early if the weights are missing (make model) or the KB is (make kb).
 dev:
-	@test -f "$(MODEL)/model.safetensors" || { echo "Router weights missing: run 'make model' (or use 'make stub')"; exit 1; }
+	@$(MAKE) --no-print-directory stack
 	@$(MAKE) check-kb
-	@$(MAKE) -j2 backend frontend
+	@$(MAKE) -j2 backend frontend STACK_CHECKED=1
+
+# Which blocks are real or stubbed with the current choices (ROUTER=, EMBEDDER=, WRITER=, SAFETY=, PRESET=, .env); fails when a chosen backend lacks its URL, key or weights.
+stack:
+	@ORCH_MODEL_DIR="$(MODEL)" $(PY) mlops/stack.py status
+
+# One-off: the safety guard (Horizon-Labs/prompt-injection-guard-small, 560 MB) and the Qwen tokenizer into the Hugging Face cache, for SAFETY=local.
+safety-model:
+	$(PY) mlops/stack.py fetch-safety
 
 # Same as dev, but the router is a stub (no weights needed): good for UI work and a first look.
 stub:
-	@$(MAKE) check-kb
-	@$(MAKE) -j2 backend-stub frontend
+	@$(MAKE) ROUTER=stub dev
 
 # API only, on :8000. NAVISIO_TUNER=1 also serves the tau tuning page at /tuner (dev only). ORCH_MODEL_DIR = router weights folder.
 backend: check-kb
+	@test -n "$(STACK_CHECKED)" || $(MAKE) --no-print-directory stack
 	NAVISIO_TUNER=1 ORCH_MODEL_DIR="$(MODEL)" $(PY) -m uvicorn api.app:app --port 8000
 
-backend-stub: check-kb
-	NAVISIO_TUNER=1 ORCH_BACKEND=stub $(PY) -m uvicorn api.app:app --port 8000
+backend-stub:
+	@$(MAKE) ROUTER=stub backend
 
 # UI only, on :3000. The NAVISIO_* variables make the local Node server add a fake login (production uses the Navisio host).
 frontend:

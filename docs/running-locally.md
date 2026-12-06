@@ -97,6 +97,31 @@ The UI refuses to call the backend without a credential, because in production t
 
 The private library works: PDFs uploaded from the UI go to `rag/store_data/attachments/` (git-ignored), per user. In local dev the user is the fixed dev login, so everyone on that machine shares one library. To try it without touching your store, set `RAG_STORE_DIR` to a copy of `rag/store_data`.
 
+### Choose what is real and what is stubbed
+
+Every block can run for real or as a stub. Pick per block on the command line; whatever you leave out keeps the value from `.env`, then the default:
+
+```bash
+make dev ROUTER=modal EMBEDDER=bge WRITER=stub SAFETY=local
+make dev PRESET=hosted      # router, embedder and writer on Modal, safety guard in this process
+make dev PRESET=offline     # router, embedder and safety guard in this process, stub writer: no credentials, no network after the downloads
+make dev PRESET=ui          # stub router, writer and safety (embedder as in .env): UI work and a first look
+make dev PRESET=offline WRITER=modal   # a preset, with one block overridden
+make stack                  # print the result without starting anything
+```
+
+| Block | Variable | Values | Needs |
+|---|---|---|---|
+| Router | `ROUTER` (`ORCH_BACKEND`) | `laya` (in process), `modal`, `stub` | `laya`: `make model`; `modal`: `ORCH_URL`, `ORCH_API_KEY` |
+| Embedder | `EMBEDDER` (`RAG_EMBEDDER`) | `modal`, `bge` (in process), `fake` | `modal`: `EMBED_URL`, `EMBED_API_KEY`; `fake` gives toy vectors, never use it with the real knowledge base |
+| Answer writer | `WRITER` (`LIGHTWEIGHT_BACKEND`) | `modal`, `stub` | `modal`: `LIGHTWEIGHT_URL`, `LIGHTWEIGHT_API_KEY` |
+| Safety guard | `SAFETY` (`SAFETY_SCORER`) | `stub`, `local` (= `horizon_small`), `prompt_guard_2` | `make safety-model` (560 MB, once); runs in the backend process, on CPU about 25 ms per question and 350 ms for 3,000 characters |
+| Quick reply, agentic, verification | none | stub only | no real implementation yet |
+
+`make dev`, `make stub` and `make backend` print the same table (the output of `make stack`) first and stop, with what is missing, when a chosen backend lacks its URL, key or weights. `make stub` is `make dev ROUTER=stub`.
+
+Safety is the one block that is not hosted. `SAFETY=local` loads `Horizon-Labs/prompt-injection-guard-small` (141M parameters, about 0.7 GB of memory) inside the backend, at server start. It is a classifier for prompt injection; the syntactic guards, limits and rate limits are on whatever you choose, only the classifier is switched. With `SAFETY=local` the make file sets `SAFETY_TIMEOUT_MS=2000` (the committed 300 ms is meant for a GPU); `SAFETY_DEVICE=cpu|cuda|auto` and `SAFETY_TIMEOUT_MS` can be set in `.env` or the shell, and they override `safety/config.yaml`. For production set `scorer.provider`, `allow_stub: false` and a pinned `scorer.revision` in that file (or `SAFETY_ENV=production`), see [known-issues.md](known-issues.md) #35.
+
 ### Try the PDF upload
 
 Zurich Impresa is tracked in git as the document to upload: `data-generation/data/raw/ZURICH-Zurich_Impresa-SET_INFORMATIVO-8435ac.pdf` (2.2 MB). In the UI open the private library, upload it, then ask something that only it answers (for example about "Zurich Impresa" coverage). It is **not** part of the knowledge base (`make kb` skips it): it is the held-out test document of the data build, so it only enters the store when someone uploads it. Uploads go to `rag/store_data/attachments/`, which is git-ignored; delete the document in the UI or remove that folder to start clean.

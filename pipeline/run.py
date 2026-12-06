@@ -114,6 +114,7 @@ def run_detailed(question: str, context: ContextWindow = ContextWindow()) -> Res
 def warmup() -> None:
     """Load what the first request would otherwise wait for: the router and the embedder. Called once at server start."""
     orch.model.get_model()  # fails fast when the router cannot load
+    safety.run.get_default_engine()  # same for safety: a real guard loads (or downloads) now, not during the first question
     try:
         kb = rag.default_kb()
         kb.require_base()

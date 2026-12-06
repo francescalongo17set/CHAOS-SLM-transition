@@ -10,7 +10,7 @@ Last updated: 4 Dec 2026. Documentation index: [docs/README.md](docs/README.md).
 
 ## Pipeline
 
-Each system has its own folder and one entry point `run(XIn) -> XOut`, typed in `contracts/`. See [docs/pipeline.md](docs/pipeline.md) and [CONTRIBUTING.md](CONTRIBUTING.md). The orchestrator (fine-tuned Laya router, confidence and dispatcher) and the RAG retrieval are real; quick reply, the answer writer, agentic and verification are stubs. Safety is real except its semantic injection classifier, which is a stub until `safety/config.yaml` sets a real `scorer.provider` ([known issue 35](docs/known-issues.md)). To run everything locally: `make setup && make kb && make model && make dev`, details in [docs/running-locally.md](docs/running-locally.md).
+Each system has its own folder and one entry point `run(XIn) -> XOut`, typed in `contracts/`. See [docs/pipeline.md](docs/pipeline.md) and [CONTRIBUTING.md](CONTRIBUTING.md). The orchestrator (fine-tuned Laya router, confidence and dispatcher) and the RAG retrieval are real; quick reply, the answer writer, agentic and verification are stubs. Safety is real except its semantic injection classifier, which is a stub until `safety/config.yaml` sets a real `scorer.provider` ([known issue 35](docs/known-issues.md)). Each block can be real or stubbed independently (`make dev PRESET=hosted|offline|ui`, or `ROUTER= EMBEDDER= WRITER= SAFETY=`; `make stack` shows the result, see [docs/running-locally.md](docs/running-locally.md)). To run everything locally: `make setup && make kb && make model && make dev`, details in [docs/running-locally.md](docs/running-locally.md).
 
 ## Repository layout
 
