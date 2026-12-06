@@ -82,7 +82,7 @@ def test_one_unsafe_passage_rejects_the_whole_document(client, knowledge_base, m
     long_text = [[("Titolo", 18)] + [(f"Paragrafo {i}: " + "testo del contratto " * 8, 10) for i in range(40)]]
     pdf = make_pdf(long_text)
 
-    def one_bad(x):
+    def one_bad(x, **kw):
         assert len(x.chunks) > 1
         return ChunkSafetyOut([ChunkVerdict(c.chunk_id, i != 0, "OK") for i, c in enumerate(x.chunks)])
     monkeypatch.setattr(lib.safety.run, "run_chunks", one_bad)
@@ -92,7 +92,7 @@ def test_one_unsafe_passage_rejects_the_whole_document(client, knowledge_base, m
 
 
 def test_missing_verdict_counts_as_unsafe(client, monkeypatch):
-    monkeypatch.setattr(lib.safety.run, "run_chunks", lambda x: ChunkSafetyOut([]))
+    monkeypatch.setattr(lib.safety.run, "run_chunks", lambda x, **kw: ChunkSafetyOut([]))
     assert upload(client, make_pdf(TEXT)).status_code == 422
 
 
