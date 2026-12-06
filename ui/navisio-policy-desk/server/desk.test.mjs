@@ -11,6 +11,13 @@ test('policy, citations and each demo route',async()=>{
  }
  const follow=await(await api(req('yes',{}, {history:[{role:'assistant',status:'clarification'}]}))).json();assert.equal(follow.status,'review');
 });
+test('validation accepts the optional citation fields and rejects bad types',()=>{
+ const ok={status:'answered',route:'lightweight',answer:'x',verification:'passed'};
+ const src=extra=>({...ok,sources:[{documentId:'d',sectionId:'s',...extra}]});
+ assert.ok(validateAnswer(src({title:'Zurich Salute',page:12,section:'A > B'})));
+ assert.ok(validateAnswer(src({})));
+ assert.ok(!validateAnswer(src({page:'12'})));
+});
 test('invalid input, unknown policy and missing live identity',async()=>{
  assert.equal((await api(req(''))).status,400);
  assert.equal((await api(req('Hi',{}, {policyId:'missing'}))).status,404);
