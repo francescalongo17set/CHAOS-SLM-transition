@@ -1,3 +1,4 @@
 fastapi
 uvicorn
 httpx  # tests only (TestClient)
+python-multipart  # POST /library (file upload)

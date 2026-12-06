@@ -75,7 +75,7 @@ def test_confidence_is_a_probability_and_grows_with_certainty():
 
 
 def test_frozen_config_is_the_provisional_one():
-    assert conf.CONFIG["formula"] == "D_wgeo" and conf.TAU == pytest.approx(0.9205)
+    assert conf.CONFIG["formula"] == "D_wgeo" and conf.TAU == pytest.approx(0.68)
     assert conf.CONFIG["weights"] == {"scope_check": 5, "feature_classification": 1, "complexity_estimation": 5}
 
 
@@ -107,6 +107,31 @@ def test_tau_argument():
     q = OrchestratorIn("x", ContextWindow(), tau=0.9999)
     assert orch_run.run(q).route == "agentic"
     assert orch_run.run(OrchestratorIn("x", ContextWindow(), tau=0.0)).route == "lightweight"  # <= 0: override off
+
+
+def test_modal_backend_sends_the_state_and_returns_the_heads(monkeypatch):
+    sent = {}
+
+    class Reply:
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def read(self): return json.dumps(model.StubModel().predict("")).encode()
+
+    def fake_urlopen(req, timeout):
+        sent.update(url=req.full_url, auth=req.get_header("Authorization"), body=json.loads(req.data))
+        return Reply()
+
+    monkeypatch.setattr(model.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setenv("ORCH_URL", "https://x.modal.run/")
+    monkeypatch.setenv("ORCH_API_KEY", "k")
+    assert model.RemoteModel().predict("S") == model.StubModel().predict("S")
+    assert sent == {"url": "https://x.modal.run/predict", "auth": "Bearer k", "body": {"state": "S"}}
+
+
+def test_modal_backend_needs_url_and_key(monkeypatch):
+    monkeypatch.delenv("ORCH_URL", raising=False)
+    with pytest.raises(RuntimeError):
+        model.RemoteModel()
 
 
 def test_unknown_backend(monkeypatch):

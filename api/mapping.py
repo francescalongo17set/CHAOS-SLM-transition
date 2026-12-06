@@ -13,10 +13,13 @@ _CHUNK = re.compile(r"^(?:kb:|att:)?(?P<doc>.+)_p\d{3}_c\d{2,}$")
 def to_ui_source(s: Source) -> dict:
     """Source ids look like 'kb:zurich_salute_p012_c03' (see lightweight/src/run.py): document and section for the reader."""
     m = _CHUNK.match(s.id)
-    return {"documentId": m["doc"] if m else s.id, "sectionId": s.id.split(":", 1)[-1]}
+    chunk_id = s.id.split(":", 1)[-1]
+    return {"documentId": m["doc"] if m else s.id, "sectionId": chunk_id, "chunkId": chunk_id, "excerpt": s.text}  # excerpt: the UI shows it as is
 
 
 def status_of(r: Result) -> str:
+    if r.status:  # "clarification" | "unanswered"
+        return r.status
     if r.route in ("safety", "refuse"):
         return "refused"
     if r.route == "agentic":
@@ -25,7 +28,7 @@ def status_of(r: Result) -> str:
 
 
 def verification_of(r: Result) -> str:
-    if r.route in ("safety", "refuse", "quick_reply"):
+    if r.status or r.route in ("safety", "refuse", "quick_reply"):
         return "not_applicable"
     if not VERIFICATION_LIVE or r.passed is None:
         return "unavailable"
@@ -34,7 +37,5 @@ def verification_of(r: Result) -> str:
 
 def to_ui_answer(r: Result) -> dict:
     text = r.answer.text.strip() or "Non è stato possibile produrre una risposta."
-    if r.notes:
-        text += "\n\n" + "\n".join(r.notes)
     return {"route": ROUTE_NAMES[r.route], "status": status_of(r), "answer": text,
             "sources": [to_ui_source(s) for s in r.answer.sources], "verification": verification_of(r)}

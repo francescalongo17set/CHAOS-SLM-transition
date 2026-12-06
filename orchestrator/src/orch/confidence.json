@@ -22,7 +22,7 @@
     "complexity_estimation": 5
   },
   "tau_D": {
-    "tau": 0.9205,
+    "tau": 0.68,
     "oof_sent": 598,
     "oof_coverage": 0.676,
     "oof_unsafe": 45,

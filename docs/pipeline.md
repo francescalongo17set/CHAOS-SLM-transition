@@ -1,12 +1,14 @@
 # Who works where
 
+Start at [README.md](README.md) (index) and [architecture.md](architecture.md). This page is the per-system brief.
+
 Find your part below. It tells you which folder is yours, what you receive and what you must give back.
 
-> State on 3 Dec 2026: the **orchestrator** (Laya router, confidence, dispatcher) and the **RAG retrieval** are real. Safety, quick reply, the answer writer, agentic and verification are placeholders: nothing is filtered, answered or checked for real yet. An HTTP API in `api/` lets the UI talk to the pipeline.
+> State on 4 Dec 2026 (details and weaknesses: [known-issues.md](known-issues.md)): the **orchestrator** (Laya router, confidence, dispatcher) and the **RAG retrieval** are real. Safety, quick reply, the answer writer, agentic and verification are placeholders: nothing is filtered, answered or checked for real yet. An HTTP API in `api/` lets the UI talk to the pipeline.
 
 ## How a question travels
 
-1. A broker asks a question. We attach the **context**: the earlier messages, the selected policy and the library.
+1. A broker asks a question. We attach the **context**: the earlier messages, the selected policy and the user (whose private documents the retrieval also searches). Documents enter the library separately, through `POST /library` (see [retrieval-and-knowledge-base.md](retrieval-and-knowledge-base.md)), not with the question.
 2. **Safety** decides whether the question may continue. If not, the broker gets a refusal and it stops here.
 3. The **orchestrator** picks a path. Inside it:
    - the **decision model** reads the question and says how confident it is;
@@ -59,7 +61,7 @@ How it works (all in `orchestrator/src/orch/`):
 | `questions.py` | The three questions the model was trained on. Wording and option order are part of the model. A test compares them with the baselines YAML. |
 | `confidence.py` | Confidence = formula D (weighted geometric mean of the calibrated top probabilities, weights 5:1:5) with the frozen temperatures from `confidence.json`. **Provisional**: to be refit on a human-verified gold set. |
 | `dispatcher.py` | The v2 rule table (4 routes), plus the override: a `lightweight` prediction with confidence at or below tau goes to `agentic`. `refuse` and `quick_reply` are never overridden. |
-| `run.py` | Question and history -> probabilities -> labels -> confidence -> route. Tau comes from the input, or the frozen 0.9205 when `None`; 0 or below switches the override off. |
+| `run.py` | Question and history -> probabilities -> labels -> confidence -> route. Tau comes from the input, or the configured 0.68 when `None`; 0 or below switches the override off. |
 
 The model sees `{"available_docs": [...], "history": [...], "request": "..."}` as one JSON line, as in training. `available_docs` is the list of seeded policies. On a laptop a decision takes about 150 to 300 ms after a load of about 5 to 10 s. The output also carries `head_probs` for the prediction log.
 
@@ -82,7 +84,7 @@ For example, "How much notice is needed for direct payment?" is a single lookup,
 - **You receive:** the question and the context
 - **You give back:** the answer and the passages it is based on
 - **Contract and example:** `contracts/lightweight.py`, `contracts/examples/lightweight.json`
-- **Also yours:** the rest of `lightweight/` (notebooks and experiments)
+- **Also yours:** `lightweight/baselines/` and `lightweight/fine-tuning/` (model experiments). The prompt the model was trained with is in `lightweight/fine-tuning/common/prompt.py`: use it as is. See `lightweight/README.md`
 
 ## Agentic
 

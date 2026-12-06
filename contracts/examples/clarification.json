@@ -1,0 +1,20 @@
+{
+  "in": {
+    "question": "Quanto preavviso serve per attivare la forma diretta?",
+    "context": {
+      "history": [],
+      "selected_policy": "POLICY_1",
+      "library": "LIBRARY_1",
+      "user_id": "USER_1"
+    },
+    "round": 1
+  },
+  "out": {
+    "message": "Non ho trovato la risposta nei documenti disponibili. Puoi aggiungere un PDF o precisare la domanda?",
+    "accepts": [
+      "text",
+      "pdf"
+    ],
+    "final": false
+  }
+}

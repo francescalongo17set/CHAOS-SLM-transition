@@ -1,0 +1,47 @@
+name: update-assets
+# Manual only. Checks every pinned Hugging Face asset (mlops/update_assets.py), opens a pull request that moves each reference to the
+# latest revision. With deploy=true it deploys the Modal apps from the ref you ran it on, but only when there is nothing to update (so it
+# never ships an unmerged pin): run it, merge the pull request, then run it again from main with deploy=true.
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Also run modal deploy for the router and the writer from this ref"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}  # read access to the private repos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - run: pip install huggingface_hub
+      - name: Check and rewrite every reference
+        run: python mlops/update_assets.py --write | tee pins_report.md
+      - name: Open the pull request
+        id: pr
+        run: |
+          if git diff --quiet; then echo "nothing to update"; exit 0; fi
+          branch="update-assets-$(date +%Y%m%d-%H%M%S)"
+          git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
+          echo "updated=1" >> "$GITHUB_OUTPUT"
+          git checkout -b "$branch"; git commit -am "Update pinned Hugging Face assets"; git push -u origin "$branch"
+          gh pr create --title "Update pinned Hugging Face assets" --body-file pins_report.md --base "${{ github.ref_name }}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Deploy to Modal
+        if: inputs.deploy && steps.pr.outputs.updated != '1'
+        run: |
+          pip install modal
+          modal deploy mlops/serve_router.py
+          modal deploy mlops/serve_modal.py
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          MODAL_IMAGE_BUILDER_VERSION: "2025.06"

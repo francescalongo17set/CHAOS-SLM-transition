@@ -10,23 +10,24 @@ Find your system in [`docs/pipeline.md`](docs/pipeline.md) and work inside its f
 2. Schemas live only in `contracts/`. Changing one means updating its example in `contracts/examples/` and telling the owners of the systems that use it.
 3. Systems never import each other (or `pipeline/`). Only `pipeline/` composes them. A test enforces this. Shared libraries (`rag/`) are the exception: any system may import them, and they import no system.
 4. Never commit secrets or model weights.
+5. Dependencies: add them to `requirements.txt` (or `rag/` / `api/requirements.txt`) and refresh `requirements-lock.txt` in the same PR.
 
 ## Test and run
 
-From the repository root:
+From the repository root, set up once (`.venv`, exact pinned packages in `requirements-lock.txt`, UI packages):
 
 ```bash
-pip install pytest numpy pymupdf fastapi httpx
+make setup
 ```
 
 ```bash
-pytest -q
+make test        # or: .venv/bin/python -m pytest -q
 ```
 
 ```bash
 python -m pipeline.run "your question"
 ```
 
-The tests use a stub router and a toy embedder, so they need no model. The slow tests (`pytest -m slow`) load the real router and embedder. To run the backend and the UI, see [`docs/running-locally.md`](docs/running-locally.md).
+The tests use a stub router and a toy embedder, so they need no model. The slow tests (`pytest -m slow`) load the real router and embedder. To run the backend and the UI (`make kb`, `make model`, `make dev`), see [`docs/running-locally.md`](docs/running-locally.md).
 
 `orchestrator/baselines/` and `orchestrator/fine-tuning/` keep their own environments and tests.

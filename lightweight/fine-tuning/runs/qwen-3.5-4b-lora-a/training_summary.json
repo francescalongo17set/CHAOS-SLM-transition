@@ -1,0 +1,11 @@
+{
+  "model": "unsloth/Qwen3.5-4B",
+  "method": "4-bit LoRA",
+  "original_examples": 753,
+  "retained_examples": 746,
+  "excluded_examples": 7,
+  "max_train_tokens": 1536,
+  "steps": 60,
+  "loss": 0.3139082153638204,
+  "training_minutes": 15.39
+}

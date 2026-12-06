@@ -15,12 +15,14 @@ def _hits(results) -> list[Hit]:
 
 
 def retrieve(query: str, scope: Scope = Scope(), kb: Optional[KnowledgeBase] = None, k: int = config.K) -> Retrieval:
-    """Round 1: the attachments of scope.owner. Round 2: the seeded knowledge base. Both always run; no thresholds."""
+    """Round 1: the private library of scope.owner. Round 2: the seeded knowledge base, limited to scope.policy when set.
+    Both always run; no thresholds."""
     kb = kb or default_kb()
     kb.require_base()
     q = kb.embedder.embed_query(query)
     own = (lambda c: c.metadata.get("owner") == scope.owner) if scope.owner else (lambda c: False)
-    return Retrieval(_hits(kb.attachments.search(q, k, where=own)), _hits(kb.base.search(q, k)))
+    in_policy = (lambda c: c.doc_id == scope.policy) if scope.policy else None
+    return Retrieval(_hits(kb.attachments.search(q, k, where=own)), _hits(kb.base.search(q, k, where=in_policy)))
 
 
 def gather(question: str, decide: Callable[[str, Retrieval], Decision], scope: Scope = Scope(),

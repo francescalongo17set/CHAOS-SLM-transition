@@ -1,0 +1,24 @@
+{
+  "baseline": {
+    "total": 493,
+    "generated": 493,
+    "skipped_context": 0,
+    "valid_json": 458,
+    "correct_abstentions": 83,
+    "expected_abstentions": 97,
+    "answered_with_valid_citations": 306,
+    "answerable_evaluated": 396,
+    "total_inference_seconds": 3674.21
+  },
+  "lora": {
+    "total": 493,
+    "generated": 493,
+    "skipped_context": 0,
+    "valid_json": 489,
+    "correct_abstentions": 90,
+    "expected_abstentions": 97,
+    "answered_with_valid_citations": 349,
+    "answerable_evaluated": 396,
+    "total_inference_seconds": 2924.69
+  }
+}
