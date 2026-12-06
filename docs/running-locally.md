@@ -1,6 +1,6 @@
 # Running the backend and the UI locally
 
-How to start the whole stack on one machine: the Python backend (router, RAG, API) and the Node UI. Written 3 Dec 2026 from a real run on a Mac. Safety, quick reply, the answer writer, agentic and verification are still stubs, so a lightweight question returns "[lightweight stub] ... (5 passages retrieved)" plus the real retrieved sources.
+How to start the whole stack on one machine: the Python backend (router, RAG, API) and the Node UI. Written 3 Dec 2026 from a real run on a Mac. Quick reply, the answer writer, agentic and verification are still stubs, so a lightweight question returns "[lightweight stub] ... (5 passages retrieved)" plus the real retrieved sources.
 
 ```
 browser :3000  ->  Node UI server  ->  FastAPI backend :8000  ->  pipeline  ->  router (Laya) + RAG (bge-m3) + stubs

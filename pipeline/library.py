@@ -60,7 +60,8 @@ def add_document(data: bytes, filename: str, owner: str, kb: Optional[KnowledgeB
     chunks = rag.chunk(parsed, "generic", meta)
     if not chunks:
         raise LibraryError(422, "Nel PDF non c'è testo selezionabile (forse è una scansione). Carica una versione con testo.")
-    safe = {v.chunk_id for v in safety.run.run_chunks(ChunkSafetyIn(chunks)).results if v.safe}  # no verdict = unsafe
+    # offline_ingestion: score outside the shared chat executor, so a slow upload cannot open the chat circuit breaker
+    safe = {v.chunk_id for v in safety.run.run_chunks(ChunkSafetyIn(chunks), offline_ingestion=True).results if v.safe}  # no verdict = unsafe
     rejected = len(chunks) - len(safe & {c.chunk_id for c in chunks})
     if rejected:
         log.warning("library: %s rejected by safety (%d of %d passages)", filename, rejected, len(chunks))

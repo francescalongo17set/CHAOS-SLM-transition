@@ -10,7 +10,7 @@ Last updated: 4 Dec 2026. Documentation index: [docs/README.md](docs/README.md).
 
 ## Pipeline
 
-Each system has its own folder and one entry point `run(XIn) -> XOut`, typed in `contracts/`. See [docs/pipeline.md](docs/pipeline.md) and [CONTRIBUTING.md](CONTRIBUTING.md). The orchestrator (fine-tuned Laya router, confidence and dispatcher) and the RAG retrieval are real; safety, quick reply, the answer writer, agentic and verification are stubs. To run everything locally: `make setup && make kb && make model && make dev`, details in [docs/running-locally.md](docs/running-locally.md).
+Each system has its own folder and one entry point `run(XIn) -> XOut`, typed in `contracts/`. See [docs/pipeline.md](docs/pipeline.md) and [CONTRIBUTING.md](CONTRIBUTING.md). The orchestrator (fine-tuned Laya router, confidence and dispatcher) and the RAG retrieval are real; quick reply, the answer writer, agentic and verification are stubs. Safety is real except its semantic injection classifier, which is a stub until `safety/config.yaml` sets a real `scorer.provider` ([known issue 35](docs/known-issues.md)). To run everything locally: `make setup && make kb && make model && make dev`, details in [docs/running-locally.md](docs/running-locally.md).
 
 ## Repository layout
 
@@ -25,7 +25,8 @@ Each system has its own folder and one entry point `run(XIn) -> XOut`, typed in 
 | [`pipeline/`](pipeline/) | The only code that composes systems |
 | [`orchestrator/src/`](orchestrator/src/) | The orchestrator: Laya router (`model.py`), confidence (`confidence.py`), dispatcher (`dispatcher.py`), composed in `run.py`. Real |
 | [`api/`](api/) | FastAPI service the UI calls (`GET /policies`, `POST /answers`); translates between the UI and `pipeline` |
-| [`safety/`](safety/), [`quick_reply/`](quick_reply/), [`agentic/`](agentic/), [`verification/`](verification/) | One system each (stubs) |
+| [`quick_reply/`](quick_reply/), [`agentic/`](agentic/), [`verification/`](verification/) | One system each (stubs) |
+| [`safety/`](safety/) | Input/history guards, limits, rate limits, RAG chunk screening; semantic scorer stubbed by default |
 | [`ui/`](ui/) | `navisio-policy-desk`: the React broker UI with its Node proxy. `app.py` (Gradio) is a stub |
 | [`mlops/`](mlops/) | Modal hosting of the router, embedder and answer writer; dataset push/pull on Hugging Face (`transfer_data.py`); the end-to-end hosted check (`e2e.py`); `update_assets.py` moves every pinned Hugging Face revision to the latest ([operations](docs/operations.md#pinned-hugging-face-assets)) |
 

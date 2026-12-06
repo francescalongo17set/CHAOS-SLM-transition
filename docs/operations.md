@@ -84,5 +84,5 @@ The manual GitHub workflow `update-assets` (`.github/workflows/update-assets.yml
 
 - The weights and the knowledge base are not in git; a new machine runs `make model` (downloads the checkpoint from Hugging Face) and `make data` (the knowledge base and datasets, pinned on Hugging Face) or `python -m rag.build_kb`. The two seeded PDFs are in git.
 - `ui/navisio-policy-desk/dist/` is committed (generated). Rebuild before committing UI changes.
-- Branches: feature branches merge into `main` through pull requests (`feature/...`). Old experiment branches remain on origin (`orchestrator-jev` and `safety-check` are superseded by `feat/safety-check`, which is unmerged).
+- Branches: feature branches merge into `main` through pull requests (`feature/...`). Old experiment branches remain on origin (`orchestrator-jev` and `safety-check` are superseded by `feat/safety-check`, merged in #40).
 - User-facing fixed messages (refusal, service unavailable, upload not available) are Italian; the UI's own labels are English.
