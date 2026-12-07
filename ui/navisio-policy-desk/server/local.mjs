@@ -11,4 +11,4 @@ http.createServer(async(req,res)=>{
     const result=await worker.fetch(request,process.env);
     res.writeHead(result.status,Object.fromEntries(result.headers));res.end(Buffer.from(await result.arrayBuffer()));
   }catch{res.writeHead(500);res.end('Request failed');}
-}).listen(Number(process.env.PORT||3000),'127.0.0.1');
+}).listen(Number(process.env.PORT||3000),process.env.HOST||'127.0.0.1');  // HOST=0.0.0.0 when hosted (mlops/serve_ui.py)

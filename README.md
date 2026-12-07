@@ -28,7 +28,7 @@ Each system has its own folder and one entry point `run(XIn) -> XOut`, typed in 
 | [`quick_reply/`](quick_reply/), [`agentic/`](agentic/), [`verification/`](verification/) | One system each (stubs) |
 | [`safety/`](safety/) | Input/history guards, limits, rate limits, RAG chunk screening; semantic scorer stubbed by default |
 | [`ui/`](ui/) | `navisio-policy-desk`: the React broker UI with its Node proxy. `app.py` (Gradio) is a stub |
-| [`mlops/`](mlops/) | Modal hosting of the router, embedder and answer writer; dataset push/pull on Hugging Face (`transfer_data.py`); the end-to-end hosted check (`e2e.py`); `update_assets.py` moves every pinned Hugging Face revision to the latest ([operations](docs/operations.md#pinned-hugging-face-assets)) |
+| [`mlops/`](mlops/) | Modal hosting of the router, embedder, answer writer, backend API and UI; dataset push/pull on Hugging Face (`transfer_data.py`); the end-to-end hosted check (`e2e.py`); `update_assets.py` moves every pinned Hugging Face revision to the latest ([operations](docs/operations.md#pinned-hugging-face-assets)) |
 
 ## 1. Data (`data-generation/`)
 

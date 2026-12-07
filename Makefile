@@ -68,7 +68,7 @@ export SAFETY_TIMEOUT_MS ?= 2000  # CPU: the guard takes 20-350 ms per request; 
 endif
 endif
 
-.PHONY: help stack safety-model setup kb data data-push update-check update e2e backend-check dev stub backend backend-stub frontend model install test check-kb
+.PHONY: help stack safety-model setup kb data data-push update-check update e2e backend-check ui-check dev stub backend backend-stub frontend model install test check-kb
 
 help:
 	@echo "make setup         one-off: .venv + pinned Python deps (requirements-lock.txt) + npm ci"
@@ -79,6 +79,7 @@ help:
 	@echo "make update         same, and rewrite every reference to the latest revision (the GitHub workflow update-assets does this)"
 	@echo "make e2e Q=\"...\"   one question through the whole hosted flow; prints answer, citations and the link of each hosted part"
 	@echo "make backend-check Q=\"...\"   one question through the backend hosted on Modal (BACKEND_URL, NAVISIO_API_KEY in .env)"
+	@echo "make ui-check Q=\"...\"        one question through the UI hosted on Modal; also checks the key is not in the page (UI_URL in .env)"
 	@echo "make dev           backend + UI, Ctrl-C stops both. Choose what is real or stubbed: ROUTER= EMBEDDER= WRITER= SAFETY= or PRESET=hosted|offline|ui (see below)"
 	@echo "make stub          same, with the stub router (no model needed)"
 	@echo "make stack         print which blocks are real or stubbed, where they run and what is missing (also printed by dev / backend)"
@@ -131,6 +132,11 @@ e2e:
 backend-check:
 	@test -n "$(Q)" || { echo 'usage: make backend-check Q="your question"'; exit 1; }
 	$(PY) mlops/backend_check.py "$(Q)"
+
+# The same through the UI hosted on Modal (mlops/serve_ui.py), as the browser asks it: make ui-check Q="..."
+ui-check:
+	@test -n "$(Q)" || { echo 'usage: make ui-check Q="your question"'; exit 1; }
+	$(PY) mlops/ui_check.py "$(Q)"
 
 # Real router + real knowledge base + UI. Stops early if the weights are missing (make model) or the KB is (make kb).
 dev:

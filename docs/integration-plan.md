@@ -21,6 +21,9 @@ Audit of `main` at `3414be8` (3 Dec 2026), updated after the work on `feature/or
 - One container, one request at a time: the state stays in memory, as locally.
 - The store (seeded knowledge base and users' PDFs) is on a Modal Volume and survives restarts; the seeded base is the pinned `DATA_KB_REV`, built into the image.
 - The API requires `Authorization: Bearer <NAVISIO_API_KEY>` when that key is set (a key of its own, not the models' shared key). The UI server sends it; the `/tuner` page asks for it. Without the key set (local dev) nothing changes.
+- The UI is hosted on Modal as its own app (`navisio-ui`, `mlops/serve_ui.py`): its Node server proxies to the hosted backend with the key, which never reaches the browser. The image runs `npm ci && npm run build`. Nothing needs to run locally.
+- Until there is a real login, the hosted UI keeps the dev login (`NAVISIO_DEV_LOGIN=1`): every visitor is the same user and shares one private library, and anyone with the URL can use the backend (known-issues #38).
+- The proxy timeout is 140 s (was 45 s), so the first question after idle can wait for the hosted services to start; Modal cuts web requests at 150 s.
 
 ## State
 
