@@ -32,6 +32,15 @@ test('live adapter preserves caller context and rejects malformed backend answer
  const result=await api(req('question',{Authorization:'Bearer test'}),env);assert.equal(result.status,200);assert.equal((await result.json()).verification,'passed');
  mock.mock.mockImplementation(async()=>Response.json({}));assert.equal((await api(req('x',{Authorization:'Bearer test'}),env)).status,502);
 });
+
+test('live adapter sends the backend API key instead of the caller token',async(t)=>{
+ const env={NAVISIO_API_BASE:'https://upstream.test',NAVISIO_API_KEY:'k1'};
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{
+  assert.equal(opts.headers.get('Authorization'),'Bearer k1');assert.ok(opts.headers.get('X-User-Id'));
+  return Response.json({route:'agentic',status:'answered',answer:'Example',sources:[],verification:'passed'});
+ });
+ assert.equal((await api(req('question',{Authorization:'Bearer user-token'}),env)).status,200);
+});
 test('question-only retrieval chooses travel or home with a readable chunk',async()=>{
  for(const [question,id] of [['Delayed baggage allowance?','travel'],['Does gradual leakage qualify?','wording']]){
    const body={question,history:[],requestId:'r',conversationId:'c'};

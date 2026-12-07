@@ -321,10 +321,18 @@ function updateLive() {
   $("apply").disabled = same;
 }
 
+// The hosted backend wants its API key (NAVISIO_API_KEY): asked once on a 401, kept for this browser tab.
+async function api(url, opts = {}) {
+  const send = () => fetch(url, { ...opts, headers: { ...opts.headers, Authorization: `Bearer ${sessionStorage.getItem("navisio.key") || ""}` } });
+  let r = await send();
+  if (r.status === 401) { sessionStorage.setItem("navisio.key", prompt("Backend API key (NAVISIO_API_KEY)") || ""); r = await send(); }
+  return r;
+}
+
 let liveTimer;
 async function applyTau() {
   try {
-    const r = await fetch("/tuner/tau", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tau: S.tau }) });
+    const r = await api("/tuner/tau", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tau: S.tau }) });
     if (!r.ok) throw new Error(r.status);
     S.live = (await r.json()).tau;
   } catch (e) { $("live-msg").textContent = `could not apply (${e.message})`; return; }
@@ -342,13 +350,13 @@ function setTau(v) {
 function setCmp(v) { S.cmp = round3(Math.min(1, Math.max(0, Number(v) || 0))); $("cmp").value = S.cmp; localStorage.setItem("navisio.cmp", S.cmp); renderAll(); }
 
 async function load() {
-  const r = await fetch("/tuner/items"); const d = await r.json();
+  const r = await api("/tuner/items"); const d = await r.json();
   S.items = d.items; S.preds = d.predictions;
   const groups = [...new Set(S.items.map((i) => i.group))];
   $("f-group").innerHTML += groups.map((g) => `<option>${esc(g)}</option>`).join("");
   $("f-route").innerHTML += ROUTES.map((r) => `<option value="${r}">${NAMES[r]}</option>`).join("");
   const first = Object.values(S.preds)[0]; if (first) { $("model").textContent = first.model; }
-  const t = await (await fetch("/tuner/tau")).json();
+  const t = await (await api("/tuner/tau")).json();
   S.frozen = t.default; S.live = t.tau; S.tau = t.tau;  // start from what the dispatcher is using now
   const sc = localStorage.getItem("navisio.cmp");
   S.cmp = sc !== null ? Number(sc) : S.frozen;
@@ -367,7 +375,7 @@ async function fill() {
     if (S.stop) break;
     $("progress").textContent = `Running the router: ${S.items.length - todo.length + done}/${S.items.length}…`;
     try {
-      const r = await fetch(`/tuner/predict/${encodeURIComponent(it.id)}`, { method: "POST" });
+      const r = await api(`/tuner/predict/${encodeURIComponent(it.id)}`, { method: "POST" });
       if (!r.ok) throw new Error(r.status);
       S.preds[it.id] = await r.json();
     } catch (e) { $("progress").textContent = `Error on ${it.id} (${e.message}): is the backend running?`; $("stop").hidden = true; return; }

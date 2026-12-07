@@ -15,6 +15,13 @@ Audit of `main` at `3414be8` (3 Dec 2026), updated after the work on `feature/or
 - Fixed messages are in Italian.
 - The Laya checkpoint stays local for now; uploading it to Hugging Face comes later.
 
+## Decisions taken (owner, 7 Dec 2026)
+
+- The backend API is hosted on Modal as its own app (`navisio-backend`, `mlops/serve_backend.py`), next to the router, embedder and writer. It runs the whole pipeline in-process, safety guard included (CPU), and serves the tau tuner.
+- One container, one request at a time: the state stays in memory, as locally.
+- The store (seeded knowledge base and users' PDFs) is on a Modal Volume and survives restarts; the seeded base is the pinned `DATA_KB_REV`, built into the image.
+- The API requires `Authorization: Bearer <NAVISIO_API_KEY>` when that key is set (a key of its own, not the models' shared key). The UI server sends it; the `/tuner` page asks for it. Without the key set (local dev) nothing changes.
+
 ## State
 
 | Part | State | Where |

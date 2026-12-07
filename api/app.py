@@ -2,9 +2,11 @@
 
 The UI's Node server forwards  GET /policies  and  POST /answers  here (NAVISIO_API_BASE=http://localhost:8000).
 This layer only translates: it builds the ContextWindow, calls pipeline.run_detailed and maps the result. No system code here.
-Authentication is the host's job (the UI server insists on a bearer token or session cookie before forwarding).
-The UI server also names the user in the X-User-Id header; /library is scoped to it. Nothing here can tell a forged header
-from a real one, so the API must only be reachable from that server (known-issues: auth)."""
+User sign-in is the host's job (the UI server insists on a bearer token or session cookie before forwarding).
+With NAVISIO_API_KEY set (the Modal deployment, mlops/serve_backend.py) every request must carry `Authorization: Bearer <key>`,
+which only the UI server holds. The UI server also names the user in the X-User-Id header; /library is scoped to it. Nothing here
+can tell a forged header from a real one, so only key holders may reach the API (known-issues: auth)."""
+import hmac
 import logging
 import os
 import threading
@@ -63,6 +65,15 @@ app = FastAPI(title="Navisio broker API", lifespan=lifespan,
 if os.environ.get("NAVISIO_TUNER") == "1":  # dev tool: manual tau tuning on the golden set, page at /tuner
     from api import tuner
     app.include_router(tuner.make_router(_lock))
+
+
+@app.middleware("http")
+async def require_key(request: Request, call_next):
+    key = os.environ.get("NAVISIO_API_KEY", "")
+    is_page = request.method == "GET" and request.url.path == "/tuner"  # static HTML; it asks for the key and sends it on its calls
+    if key and not is_page and not hmac.compare_digest(request.headers.get("authorization", "").encode(), f"Bearer {key}".encode()):
+        return _unauthorized()
+    return await call_next(request)
 
 
 @app.exception_handler(RequestValidationError)

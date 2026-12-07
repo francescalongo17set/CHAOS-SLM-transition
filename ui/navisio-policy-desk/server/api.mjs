@@ -36,6 +36,7 @@ export async function api(request, env={}){
     if(!headers.has('Authorization')&&!headers.has('Cookie'))return json({error:'Sign in through the Navisio host to access this workspace.'},401);
     const user=await userId(request,env);
     if(user)headers.set('X-User-Id',user);  // set here, never taken from the caller
+    if(env.NAVISIO_API_KEY)headers.set('Authorization','Bearer '+env.NAVISIO_API_KEY);  // the backend's key (Modal); the caller's own token stops here
     if(ask){headers.set('Content-Type','application/json');headers.set('Idempotency-Key',body.requestId);}
     let upload;
     if(library&&request.method==='POST'){

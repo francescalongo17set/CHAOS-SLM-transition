@@ -105,3 +105,13 @@ def test_source_defaults_and_ui_mapping():
     assert (rich["title"], rich["page"], rich["section"]) == ("Zurich Salute", 12, "A > B")
     assert rich["documentId"] == "zurich_salute"
     assert ui_accepts({"status": "answered", "route": "lightweight", "answer": "x", "verification": "passed", "sources": [rich]})
+
+
+def test_api_key_required_when_set(client, monkeypatch):
+    monkeypatch.setattr(app_module, "list_policies", lambda: [])
+    assert client.get("/policies").status_code == 200  # no key configured: open, as in local dev
+    monkeypatch.setenv("NAVISIO_API_KEY", "s3cret")
+    assert client.get("/policies").status_code == 401
+    assert client.get("/policies", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert client.get("/policies", headers={"Authorization": "Bearer s3cret"}).status_code == 200
+    assert client.post("/answers", json=BODY).status_code == 401
