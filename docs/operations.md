@@ -16,8 +16,10 @@ Step-by-step setup is in [running-locally.md](running-locally.md). This page is 
 | `make data`, `make data-push` | Fetch the datasets and the built knowledge base from private Hugging Face repos at the pinned revisions (`mlops/transfer_data.py pull`), or upload them and pin the new revision in `.env` (`push`, needs a write token). |
 | `make e2e Q="..."` | One question through the whole hosted flow (router, embedder and answer writer on Modal, knowledge base from Hugging Face). Needs the URLs and keys in `.env`. |
 | `make backend-check Q="..."` | One question through the backend hosted on Modal, with the key: checks 401 without it, `/policies`, then `/answers`. Needs `BACKEND_URL` and `NAVISIO_API_KEY` in `.env`. |
+| `make ui-check Q="..."` | The same through the UI hosted on Modal, as the browser asks it: checks the key is not in the page or its script, live mode, `/api/v1/policies`, then `/api/v1/answers`. Needs `UI_URL` and `NAVISIO_API_KEY` in `.env`. |
 | `make update-check`, `make update` | Compare every pinned Hugging Face asset with its latest revision. `update-check` only reports; `update` also rewrites every reference. See [Pinned Hugging Face assets](#pinned-hugging-face-assets). |
 | `MODAL_IMAGE_BUILDER_VERSION=2025.06 .venv/bin/modal deploy mlops/serve_backend.py` | Deploy the backend API to Modal (`navisio-backend`, tuner included). Needs the Modal secrets `navisio-backend` (the service URLs and keys, `NAVISIO_API_KEY`) and `huggingface`. No make target; the `update-assets` workflow does not redeploy it. |
+| `MODAL_IMAGE_BUILDER_VERSION=2025.06 .venv/bin/modal deploy mlops/serve_ui.py` | Deploy the UI to Modal (`navisio-ui`): builds `dist/` in the image and proxies to the hosted backend. Reads `BACKEND_URL` and `NAVISIO_API_KEY` from `.env` at deploy time (no Modal secret to create); the dev login is on (known-issues #38). No make target. |
 | `make install` | `npm ci` in the UI. |
 | `make test` | The full Python suite (`pytest -q`) and the UI tests. |
 
@@ -42,8 +44,9 @@ The Makefile uses `.venv/bin/python` and exports `PYTHONPATH=.:orchestrator/src`
 | `PYTHONPATH` | uvicorn | Must contain `.` and `orchestrator/src` |
 | `NAVISIO_API_BASE` | UI proxy | Backend URL; unset = demo mode |
 | `NAVISIO_SESSION_COOKIE` | UI proxy | Name of the session cookie forwarded to the backend |
-| `NAVISIO_DEV_LOGIN` | `server/local.mjs` | `1` = add the dev cookie automatically (local development only) |
+| `NAVISIO_DEV_LOGIN` | `server/local.mjs` | `1` = add the dev cookie automatically (local development, and the hosted UI until there is a real login) |
 | `PORT` | `server/local.mjs` | UI port (default 3000) |
+| `HOST` | `server/local.mjs` | Address the UI listens on (default `127.0.0.1`; `0.0.0.0` on Modal) |
 | `USE_TF=0` | set by `orch/model.py` if unset | `laya` imports can hang with TensorFlow installed |
 
 There is no variable for the confidence weights, k, or the answer-writer backend (constants in code or `confidence.json`). tau can be changed live from the tuner (not persisted).

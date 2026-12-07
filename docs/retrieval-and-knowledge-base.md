@@ -46,7 +46,7 @@ A chunk (`contracts/rag.py`) has `chunk_id` = `{doc_id}_p{page:03d}_c{n:02d}`, `
 
 `pipeline/library.py`, called by `POST /library` (the chat's ＋ button and the Private library view use the same endpoint): the PDF is checked (magic bytes, 10 MB), parsed, chunked (`generic`) with `owner`, `filename`, `pages` and `uploaded_at` in each chunk's metadata, and the chunks go through `safety.run_chunks`. **One passage that is unsafe or has no verdict rejects the whole document** and nothing is stored; the broker is told how many passages failed. Otherwise the chunks are embedded and stored. The document id is `att_` + sha256 of owner and bytes: the same file of the same user is not ingested twice. Deleting removes the document's chunks. A PDF with no selectable text (a scan) is refused; there is no OCR.
 
-Limits: the ingestion runs inside the request under the API's global lock, so a long upload delays every answer (and can exceed the UI server's 45 s timeout); see [known-issues.md](known-issues.md). With the safety **stub** every passage passes, so the rejection path is only exercised by tests.
+Limits: the ingestion runs inside the request under the API's global lock, so a long upload delays every answer (and can exceed the UI server's 140 s timeout); see [known-issues.md](known-issues.md). With the safety **stub** every passage passes, so the rejection path is only exercised by tests.
 
 ## Measured quality, and how far to trust it
 

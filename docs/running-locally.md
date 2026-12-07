@@ -150,13 +150,13 @@ NAVISIO_API_BASE=http://localhost:8000 NAVISIO_SESSION_COOKIE=dev NAVISIO_DEV_LO
 
 Without `NAVISIO_DEV_LOGIN=1` you must set the cookie yourself: open the browser console on `http://localhost:3000`, run `document.cookie = "dev=1; path=/"` and reload (the name `dev` must match `NAVISIO_SESSION_COOKIE`). Without `NAVISIO_API_BASE` the UI runs in demo mode with canned answers about a fictional policy (`HP-2048`) and never calls the backend.
 
-To use the backend hosted on Modal instead (`mlops/serve_backend.py`), point the UI at its URL; the proxy sends `NAVISIO_API_KEY` from `.env`. From the repository root:
+The UI is also hosted on Modal (`mlops/serve_ui.py`, talking to the hosted backend), so nothing needs to run locally: deploy it with `MODAL_IMAGE_BUILDER_VERSION=2025.06 .venv/bin/modal deploy mlops/serve_ui.py` and open the URL it prints. To run the UI locally against the backend hosted on Modal (`mlops/serve_backend.py`), point it at its URL; the proxy sends `NAVISIO_API_KEY` from `.env`. From the repository root:
 
 ```bash
 set -a; source .env; set +a; cd ui/navisio-policy-desk && npm run build && NAVISIO_API_BASE=<backend URL> NAVISIO_SESSION_COOKIE=dev NAVISIO_DEV_LOGIN=1 npm start
 ```
 
-The first question after an idle period can exceed the proxy's 45 s while the hosted services start; ask again after a minute.
+The first question after an idle period can exceed the proxy's 140 s while the hosted services start; ask again after a minute.
 
 ## Backend logs
 

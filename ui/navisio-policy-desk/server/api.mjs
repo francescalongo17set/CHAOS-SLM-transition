@@ -46,7 +46,7 @@ export async function api(request, env={}){
       if(!/\.pdf$/i.test(file.name||''))return json({error:'Only PDF files are accepted.'},415);
     }
     try{
-      const upstream=await fetch(env.NAVISIO_API_BASE.replace(/\/$/,'')+path.replace('/api/v1',''),{method:request.method,headers,body:ask?JSON.stringify(body):upload,redirect:'error',signal:AbortSignal.timeout(45000)});
+      const upstream=await fetch(env.NAVISIO_API_BASE.replace(/\/$/,'')+path.replace('/api/v1',''),{method:request.method,headers,body:ask?JSON.stringify(body):upload,redirect:'error',signal:AbortSignal.timeout(140000)});  // 140 s: a cold hosted backend takes minutes; Modal cuts web requests at 150 s
       if(!upstream.ok){
         // Library errors are written for the broker (Italian, already safe to show); everything else stays generic.
         const detail=library&&[404,413,415,422].includes(upstream.status)?(await upstream.json().catch(()=>({}))).error:'';
