@@ -18,7 +18,7 @@ Start: `make dev` (or `python -m uvicorn api.app:app --port 8000` with `PYTHONPA
 
 All `/library` calls need the `X-User-Id` header (401 without it); the UI server sets it from a hash of the session cookie or bearer token and never takes it from the browser. Upload errors carry an Italian `error`: 413 over 10 MB, 415 not a PDF, 422 unreadable PDF, no selectable text (scan), or **any passage failing the safety check, which rejects the whole document** (nothing is stored). No limit on pages or on documents per user; the parser's own cap of 200 pages still applies (422). `/answers` also reads `X-User-Id` to search that user's documents; without it only the seeded policies are searched.
 
-Dev tool, only when `NAVISIO_TUNER=1` (the `make backend*` targets set it); not used by the UI (code: `api/tuner.py`, page `api/tuner/index.html`):
+Only when `NAVISIO_TUNER=1` (the `make backend*` targets and the Modal deployment set it); not used by the UI (code: `api/tuner.py`, page `api/tuner/index.html`):
 
 | Method and path | Purpose |
 |---|---|
@@ -64,7 +64,7 @@ Invalid body: 400 `{"error": "Invalid question or context"}`. `KnowledgeBaseMiss
 
 ### Security model
 
-The API has **no authentication**: it trusts its caller. This includes `/tuner`, which can change the routing threshold of the whole service: keep `NAVISIO_TUNER` off outside local development. The Node proxy refuses to forward without a credential, and the host (the real Navisio application, in production) is supposed to sign the user in. Never expose port 8000 beyond localhost or the proxy. There is no rate limit and no request timeout inside the API (the proxy times out after 45 s); a slow request blocks all others because of the global lock.
+With `NAVISIO_API_KEY` set (the Modal deployment, `mlops/serve_backend.py`) every request needs `Authorization: Bearer <key>`, 401 otherwise; only the `GET /tuner` page itself is open, and it asks for the key. Without the key (local dev) the API has **no authentication** and trusts its caller, `/tuner` included, which can change the routing threshold of the whole service. The key is shared, not per user (known-issues #20). The Node proxy refuses to forward without a credential, and the host (the real Navisio application, in production) is supposed to sign the user in. Never expose a keyless API beyond localhost or the proxy. There is no rate limit and no request timeout inside the API (the proxy times out after 45 s); a slow request blocks all others because of the global lock.
 
 ## UI (`ui/navisio-policy-desk`)
 
@@ -75,7 +75,7 @@ React 19 single-page app (`src/main.jsx`, `client.js`, `library.js`, `style.css`
 | Views | `src/main.jsx` | **Chat**, **Private library** (add PDF, delete), **Public library** (the seeded policies, "Use this policy"; a chip in the chat shows the active one), **Request trace** (the processing path of each answer). "New conversation" resets the thread. |
 | API client | `src/client.js` | `config`, `library`, `upload`, `remove`, `policies`, `ask` against `/api/v1/*` on the same origin; sends `Authorization: Bearer` when an access-token getter is provided; `credentials: same-origin`. |
 | Demo library | `src/library.js` | In demo mode attachments are stored in the browser (IndexedDB `navisio-demo-library`). |
-| Proxy | `server/api.mjs` (compiled into `dist/server/index.js`) | A fetch-style handler. Validates the question (non-empty, at most 3,000 chars, history at most 40, ids are strings), forwards `GET /api/v1/policies`, `POST /api/v1/answers`, `GET/POST /api/v1/library` and `DELETE /api/v1/library/{id}` to `NAVISIO_API_BASE` (path minus `/api/v1`), with a 45 s timeout, no redirects, and `Idempotency-Key = requestId`. Validates the answer shape and returns 502 if the backend's answer does not match. Uploads: one PDF, at most 10 MB. It adds `X-User-Id` and passes the backend's library errors (404, 413, 415, 422) through to the broker. |
+| Proxy | `server/api.mjs` (compiled into `dist/server/index.js`) | A fetch-style handler. Validates the question (non-empty, at most 3,000 chars, history at most 40, ids are strings), forwards `GET /api/v1/policies`, `POST /api/v1/answers`, `GET/POST /api/v1/library` and `DELETE /api/v1/library/{id}` to `NAVISIO_API_BASE` (path minus `/api/v1`), with a 45 s timeout, no redirects, and `Idempotency-Key = requestId`. Validates the answer shape and returns 502 if the backend's answer does not match. Uploads: one PDF, at most 10 MB. It adds `X-User-Id`, sends `Authorization: Bearer <NAVISIO_API_KEY>` when that variable is set (instead of the caller's token), and passes the backend's library errors (404, 413, 415, 422) through to the broker. |
 | Demo data | `server/demo.mjs` | Canned answers about a fictional policy `HP-2048`; used when `NAVISIO_API_BASE` is not set. |
 | Local server | `server/local.mjs` | Node HTTP server on `127.0.0.1:3000` around the handler; `NAVISIO_DEV_LOGIN=1` injects the dev session cookie. |
 | Tests | `server/desk.test.mjs` | 6 Node tests: `npm test` in the UI folder. |
@@ -83,7 +83,7 @@ React 19 single-page app (`src/main.jsx`, `client.js`, `library.js`, `style.css`
 ### Modes and credentials
 
 - **Demo** (no `NAVISIO_API_BASE`): canned answers, library in the browser, backend never called.
-- **Live** (`NAVISIO_API_BASE=http://localhost:8000`): every request must carry a credential (`Authorization` header, or the cookie named by `NAVISIO_SESSION_COOKIE`), otherwise the proxy answers 401 "Sign in through the Navisio host…". Only that cookie is forwarded to the backend. Locally there is no host, so `make dev` sets `NAVISIO_DEV_LOGIN=1`, which makes `server/local.mjs` add `dev=dev` to requests that have no credential. This exists in `local.mjs` only; the production handler is unchanged.
+- **Live** (`NAVISIO_API_BASE=http://localhost:8000`): every request must carry a credential (`Authorization` header, or the cookie named by `NAVISIO_SESSION_COOKIE`), otherwise the proxy answers 401 "Sign in through the Navisio host…". Only that cookie and the caller's `Authorization` header are forwarded to the backend; with `NAVISIO_API_KEY` set, the header is replaced by the key. Locally there is no host, so `make dev` sets `NAVISIO_DEV_LOGIN=1`, which makes `server/local.mjs` add `dev=dev` to requests that have no credential. This exists in `local.mjs` only; the production handler is unchanged.
 - File upload in the UI accepts PDF only, up to 10 MB (client check); the proxy and the backend check again. In demo mode the file is read in the browser.
 
 ### What the UI sends that the backend does not use yet

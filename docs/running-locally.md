@@ -120,7 +120,7 @@ make stack                  # print the result without starting anything
 
 `make dev`, `make stub` and `make backend` print the same table (the output of `make stack`) first and stop, with what is missing, when a chosen backend lacks its URL, key or weights. `make stub` is `make dev ROUTER=stub`.
 
-Safety is the one block that is not hosted. `SAFETY=local` loads `Horizon-Labs/prompt-injection-guard-small` (141M parameters, about 0.7 GB of memory) inside the backend, at server start. It is a classifier for prompt injection; the syntactic guards, limits and rate limits are on whatever you choose, only the classifier is switched. With `SAFETY=local` the make file sets `SAFETY_TIMEOUT_MS=2000` (the committed 300 ms is meant for a GPU); `SAFETY_DEVICE=cpu|cuda|auto` and `SAFETY_TIMEOUT_MS` can be set in `.env` or the shell, and they override `safety/config.yaml`. For production set `scorer.provider`, `allow_stub: false` and a pinned `scorer.revision` in that file (or `SAFETY_ENV=production`), see [known-issues.md](known-issues.md) #35.
+Safety has no Modal app of its own: it runs inside the backend (the Modal-hosted backend runs it too). `SAFETY=local` loads `Horizon-Labs/prompt-injection-guard-small` (141M parameters, about 0.7 GB of memory) inside the backend, at server start. It is a classifier for prompt injection; the syntactic guards, limits and rate limits are on whatever you choose, only the classifier is switched. With `SAFETY=local` the make file sets `SAFETY_TIMEOUT_MS=2000` (the committed 300 ms is meant for a GPU); `SAFETY_DEVICE=cpu|cuda|auto` and `SAFETY_TIMEOUT_MS` can be set in `.env` or the shell, and they override `safety/config.yaml`. For production set `scorer.provider`, `allow_stub: false` and a pinned `scorer.revision` in that file (or `SAFETY_ENV=production`), see [known-issues.md](known-issues.md) #35.
 
 ### Try the PDF upload
 
@@ -150,6 +150,14 @@ NAVISIO_API_BASE=http://localhost:8000 NAVISIO_SESSION_COOKIE=dev NAVISIO_DEV_LO
 
 Without `NAVISIO_DEV_LOGIN=1` you must set the cookie yourself: open the browser console on `http://localhost:3000`, run `document.cookie = "dev=1; path=/"` and reload (the name `dev` must match `NAVISIO_SESSION_COOKIE`). Without `NAVISIO_API_BASE` the UI runs in demo mode with canned answers about a fictional policy (`HP-2048`) and never calls the backend.
 
+To use the backend hosted on Modal instead (`mlops/serve_backend.py`), point the UI at its URL; the proxy sends `NAVISIO_API_KEY` from `.env`. From the repository root:
+
+```bash
+set -a; source .env; set +a; cd ui/navisio-policy-desk && npm run build && NAVISIO_API_BASE=<backend URL> NAVISIO_SESSION_COOKIE=dev NAVISIO_DEV_LOGIN=1 npm start
+```
+
+The first question after an idle period can exceed the proxy's 45 s while the hosted services start; ask again after a minute.
+
 ## Backend logs
 
 Every `POST /answers` prints one block in the backend terminal. Example:
@@ -173,7 +181,7 @@ The header line has the time, the first 8 characters of the `requestId` and the 
 
 ## Tuning tau by hand
 
-`make backend` (or `make dev`) also serves a dev page at `http://localhost:8000/tuner`. It runs the calibration set (300 questions) through the router once, which takes about a minute the first time, then shows where the dispatcher sends the questions for any tau you set, and lets you open a single question to see the head probabilities, D and the rule that fired. "Apply to dispatcher" sets the tau the running backend uses (or tick "apply on every change"); the change is lost on restart. To start with another value: `NAVISIO_TAU=0.7 make backend`. Reference: [orchestrator.md](orchestrator.md), section "Manual tau". The page has no authentication; do not enable it (`NAVISIO_TUNER=1`) on a shared machine.
+`make backend` (or `make dev`) also serves a dev page at `http://localhost:8000/tuner`. It runs the calibration set (300 questions) through the router once, which takes about a minute the first time, then shows where the dispatcher sends the questions for any tau you set, and lets you open a single question to see the head probabilities, D and the rule that fired. "Apply to dispatcher" sets the tau the running backend uses (or tick "apply on every change"); the change is lost on restart. To start with another value: `NAVISIO_TAU=0.7 make backend`. Reference: [orchestrator.md](orchestrator.md), section "Manual tau". Locally the page has no authentication; do not enable it (`NAVISIO_TUNER=1`) on a shared machine. The Modal-hosted backend serves it at `<backend URL>/tuner` and asks for `NAVISIO_API_KEY`.
 
 ## 6. What to expect
 

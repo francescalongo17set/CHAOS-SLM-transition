@@ -68,7 +68,7 @@ export SAFETY_TIMEOUT_MS ?= 2000  # CPU: the guard takes 20-350 ms per request; 
 endif
 endif
 
-.PHONY: help stack safety-model setup kb data data-push update-check update e2e dev stub backend backend-stub frontend model install test check-kb
+.PHONY: help stack safety-model setup kb data data-push update-check update e2e backend-check dev stub backend backend-stub frontend model install test check-kb
 
 help:
 	@echo "make setup         one-off: .venv + pinned Python deps (requirements-lock.txt) + npm ci"
@@ -78,6 +78,7 @@ help:
 	@echo "make update-check   report which pinned Hugging Face assets have a newer revision"
 	@echo "make update         same, and rewrite every reference to the latest revision (the GitHub workflow update-assets does this)"
 	@echo "make e2e Q=\"...\"   one question through the whole hosted flow; prints answer, citations and the link of each hosted part"
+	@echo "make backend-check Q=\"...\"   one question through the backend hosted on Modal (BACKEND_URL, NAVISIO_API_KEY in .env)"
 	@echo "make dev           backend + UI, Ctrl-C stops both. Choose what is real or stubbed: ROUTER= EMBEDDER= WRITER= SAFETY= or PRESET=hosted|offline|ui (see below)"
 	@echo "make stub          same, with the stub router (no model needed)"
 	@echo "make stack         print which blocks are real or stubbed, where they run and what is missing (also printed by dev / backend)"
@@ -126,6 +127,11 @@ e2e:
 	@test -n "$(Q)" || { echo 'usage: make e2e Q="your question"'; exit 1; }
 	$(PY) mlops/e2e.py "$(Q)"
 
+# One question through the backend hosted on Modal (mlops/serve_backend.py), with the key, as the UI asks it: make backend-check Q="..."
+backend-check:
+	@test -n "$(Q)" || { echo 'usage: make backend-check Q="your question"'; exit 1; }
+	$(PY) mlops/backend_check.py "$(Q)"
+
 # Real router + real knowledge base + UI. Stops early if the weights are missing (make model) or the KB is (make kb).
 dev:
 	@$(MAKE) --no-print-directory stack
@@ -147,7 +153,7 @@ stub:
 # API only, on :8000. NAVISIO_TUNER=1 also serves the tau tuning page at /tuner (dev only). ORCH_MODEL_DIR = router weights folder.
 backend: check-kb
 	@test -n "$(STACK_CHECKED)" || $(MAKE) --no-print-directory stack
-	NAVISIO_TUNER=1 ORCH_MODEL_DIR="$(MODEL)" $(PY) -m uvicorn api.app:app --port 8000
+	NAVISIO_API_KEY= NAVISIO_TUNER=1 ORCH_MODEL_DIR="$(MODEL)" $(PY) -m uvicorn api.app:app --port 8000  # the key is for the Modal deployment
 
 backend-stub:
 	@$(MAKE) ROUTER=stub backend

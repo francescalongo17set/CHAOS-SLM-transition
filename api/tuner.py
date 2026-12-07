@@ -2,7 +2,8 @@
 probabilities, and recomputes the route for any tau in the browser: tau only adds rule R5 on top of a fixed base route.
 
 The tuner can also change the live serving tau (POST /tuner/tau) for the running process; NAVISIO_TAU sets the value at start-up.
-Enabled with NAVISIO_TUNER=1 (the Makefile backend targets set it). There is no authentication here, so keep it off in any shared deployment.
+Enabled with NAVISIO_TUNER=1 (the Makefile backend targets and the Modal deployment set it). Anyone with NAVISIO_API_KEY can change tau
+(api/app.py checks the key; with no key set, as in local dev, anyone who can reach the API can).
 Calibration set: data-generation/data/final_v2/calibration/calibration_set.csv (300 rows with gold head labels; the router sees the serving document list, not the per-row one)."""
 import csv
 import logging

@@ -15,7 +15,9 @@ Step-by-step setup is in [running-locally.md](running-locally.md). This page is 
 | `make model` | One-off: copy the router checkpoint to `~/navisio-models/laya-ft-multilingual-a` (symlink for the 644 MB weights). `MODEL=...` overrides the folder. |
 | `make data`, `make data-push` | Fetch the datasets and the built knowledge base from private Hugging Face repos at the pinned revisions (`mlops/transfer_data.py pull`), or upload them and pin the new revision in `.env` (`push`, needs a write token). |
 | `make e2e Q="..."` | One question through the whole hosted flow (router, embedder and answer writer on Modal, knowledge base from Hugging Face). Needs the URLs and keys in `.env`. |
+| `make backend-check Q="..."` | One question through the backend hosted on Modal, with the key: checks 401 without it, `/policies`, then `/answers`. Needs `BACKEND_URL` and `NAVISIO_API_KEY` in `.env`. |
 | `make update-check`, `make update` | Compare every pinned Hugging Face asset with its latest revision. `update-check` only reports; `update` also rewrites every reference. See [Pinned Hugging Face assets](#pinned-hugging-face-assets). |
+| `MODAL_IMAGE_BUILDER_VERSION=2025.06 .venv/bin/modal deploy mlops/serve_backend.py` | Deploy the backend API to Modal (`navisio-backend`, tuner included). Needs the Modal secrets `navisio-backend` (the service URLs and keys, `NAVISIO_API_KEY`) and `huggingface`. No make target; the `update-assets` workflow does not redeploy it. |
 | `make install` | `npm ci` in the UI. |
 | `make test` | The full Python suite (`pytest -q`) and the UI tests. |
 
@@ -28,7 +30,8 @@ The Makefile uses `.venv/bin/python` and exports `PYTHONPATH=.:orchestrator/src`
 | `ORCH_BACKEND` | `orch/model.py` | `laya` (default), `modal` (router hosted by `mlops/serve_router.py`; needs `ORCH_URL` and `ORCH_API_KEY`) or `stub` |
 | `ORCH_MODEL_DIR` | `orch/model.py` | Checkpoint folder (default: the local training run) |
 | `NAVISIO_TAU` | `orch/confidence.py` | tau at start-up, a number in [0, 1] (`0` = confidence override off). Unset = `confidence.json` (0.68) |
-| `NAVISIO_TUNER` | `api/app.py` | `1` = serve the tau tuner (`/tuner`, `/tuner/*`), which can also change tau live. No authentication: dev only |
+| `NAVISIO_TUNER` | `api/app.py` | `1` = serve the tau tuner (`/tuner`, `/tuner/*`), which can also change tau live. Protected only by `NAVISIO_API_KEY` |
+| `NAVISIO_API_KEY` | `api/app.py`, UI proxy | When set, the API requires `Authorization: Bearer <key>` and the UI proxy sends it. Unset = no authentication (local dev; `make backend` and `make dev` clear it for the local API). On Modal it comes from the secret `navisio-backend` |
 | `RAG_EMBEDDER` | `rag/embedding` | `modal` (default: bge-m3 hosted by `mlops/serve_embedder.py`; needs `EMBED_URL` and `EMBED_API_KEY`), `bge` (bge-m3 in the backend process) or `fake` (tests) |
 | `EMBED_URL`, `EMBED_API_KEY`, `EMBED_BATCH`, `EMBED_TIMEOUT_S` | `rag/embedding/remote.py` | The hosted embedder: URL printed by `modal deploy`, the `VLLM_API_KEY` secret, texts per request (32), seconds to wait (300; the first call after idle is a cold start) |
 | `LIGHTWEIGHT_BACKEND`, `LIGHTWEIGHT_URL`, `LIGHTWEIGHT_API_KEY`, `LIGHTWEIGHT_MODEL` | `lightweight/src/run.py` | The answer writer: `modal` (default; hosted by `mlops/serve_modal.py`, needs the URL and the key) or `stub` (placeholder text, no network). Model name defaults to `lightweight-writer` |
