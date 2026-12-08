@@ -16,7 +16,8 @@
       ],
       "selected_policy": "POLICY_1",
       "library": "LIBRARY_1",
-      "user_id": "USER_1"
+      "user_id": "USER_1",
+      "attachment_count": 0
     },
     "tau": null
   },
