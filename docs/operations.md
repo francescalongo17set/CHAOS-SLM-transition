@@ -73,7 +73,7 @@ The architecture test (`pipeline/tests/test_pipeline.py`) fails if a system impo
 | Workflow | When | What |
 |---|---|---|
 | `tests` | every pull request | Python tests (`pytest`, the `testpaths` in `pyproject.toml`), UI build and tests (`npm test`), and each slow test only when the files it checks change (knowledge base build, chunk parity, real embedder, real router). Not run: the experiment folders and anything that calls Modal. |
-| `deploy` | merge into `main`, or Run with one app | Deploys only the Modal apps whose files changed (router, embedder, writer, then backend, then UI), checks each one directly (`mlops/deploy_check.py`, `backend_check.py` and `ui_check.py` with no question) and runs `modal app rollback` on an app that fails its check. The embedder job stops if the embedder model changed: that is a knowledge base migration. |
+| `deploy` | merge into `main`, or Run with one app | Deploys only the Modal apps built from a file the merge changed (`mlops/deploy_plan.py`: tests never count; `.env.example` counts for the backend only on its `DATA_KB_*` lines) in the order router, embedder, writer, then backend, then UI, checks each one directly (`mlops/deploy_check.py`, `backend_check.py` and `ui_check.py` with no question) and runs `modal app rollback` on an app that fails its check. The embedder job stops if the embedder model changed: that is a knowledge base migration. |
 | `update-assets` | daily, or Run | See below: one pull request with the new Hugging Face versions; you merge it and `deploy` follows. |
 
 Repository settings they need: secrets `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, `HF_TOKEN`, `VLLM_API_KEY`, `NAVISIO_API_KEY`, `ASSETS_PR_TOKEN`; variables `ORCH_URL`, `EMBED_URL`, `LIGHTWEIGHT_URL`, `BACKEND_URL`, `UI_URL`.
@@ -84,7 +84,7 @@ Every model and dataset the hosted flow uses is pinned to a commit. `python mlop
 
 | Asset | Pin lives in | Updated by the script |
 |---|---|---|
-| Router weights `antoniop-dev/laya-ft-multilingual-a` | `mlops/serve_router.py` (`REV`), `Makefile` (`HF_REV`); sha256 in `orchestrator/src/orch/model.py` | Yes |
+| Router weights `antoniop-dev/laya-ft-multilingual-a` | `mlops/serve_router.py` (`REV`), `Makefile` (`HF_REV`), `tests.yml`; sha256 in `orchestrator/src/orch/model.py` | Yes. New weights need their training run committed in `orchestrator/fine-tuning/runs/laya/<run>/` (`run.json` with `weights_sha256`, and `test.jsonl`): the slow router test compares the model with the log of the run whose `weights_sha256` is the pinned one, and fails if there is none |
 | Writer adapter `aexomir/qwen-3.5-4b-lora-b` | `mlops/serve_modal.py` (`ADAPTER_REV`) | Yes |
 | Writer base `unsloth/Qwen3.5-4B` | `mlops/serve_modal.py` (`BASE_REV`) | Reported only: the adapter was trained on this base |
 | Embedder `BAAI/bge-m3` | `rag/config.py` | Reported only: the knowledge-base vectors were built with it |

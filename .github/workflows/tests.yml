@@ -98,7 +98,7 @@ jobs:
               - orchestrator/src/orch/model.py
               - orchestrator/src/orch/questions.py
               - contracts/common.py
-              - orchestrator/fine-tuning/runs/laya/laya-ft-multilingual-a/**
+              - orchestrator/fine-tuning/runs/laya/**  # the run whose log matches the pinned weights
               - data-generation/data/final_v2/test/router.jsonl
               - orchestrator/tests/test_orch.py
               - .github/workflows/tests.yml

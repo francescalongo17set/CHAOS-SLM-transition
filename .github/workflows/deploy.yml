@@ -54,44 +54,12 @@ jobs:
         if: github.event_name == 'push'
         uses: actions/checkout@v4
 
-      - name: Find which apps the merge changed (the files each app's image is built from)
+      - name: Find which apps the merge changed (only files an app is built from; the rules are in mlops/deploy_plan.py)
         if: github.event_name == 'push'
         id: changed
-        uses: dorny/paths-filter@v4
-        with:
-          filters: |
-            router:
-              - mlops/serve_router.py
-              - orchestrator/src/orch/**
-            embedder:
-              - mlops/serve_embedder.py
-              - rag/config.py
-              - rag/embedding/**
-            writer:
-              - mlops/serve_modal.py
-            backend:
-              - mlops/serve_backend.py
-              - mlops/stack.py
-              - mlops/transfer_data.py
-              - api/**
-              - pipeline/**
-              - rag/**
-              - safety/**
-              - contracts/**
-              - quick_reply/**
-              - clarification/**
-              - agentic/**
-              - verification/**
-              - lightweight/__init__.py
-              - lightweight/src/**
-              - lightweight/fine-tuning/common/prompt.py
-              - orchestrator/src/orch/**
-              - data-generation/data/final_v2/calibration/calibration_set.csv
-              - .env.example
-            ui:
-              - mlops/serve_ui.py
-              - mlops/transfer_data.py
-              - ui/navisio-policy-desk/**
+        run: |
+          git fetch -q --depth=1 origin "${{ github.event.before }}"
+          python3 mlops/deploy_plan.py "${{ github.event.before }}" "${{ github.sha }}" | tee -a "$GITHUB_OUTPUT"
 
   router:
     name: Router
