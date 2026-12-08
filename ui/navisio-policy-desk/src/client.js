@@ -5,7 +5,7 @@ export function createClient(getAccessToken) {
     if (token) headers.set('Authorization', 'Bearer ' + token);
     const response = await fetch('/api/' + path, {...options, headers, credentials:'same-origin'});
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Unable to reach the policy service.');
+    if (!response.ok) throw Object.assign(new Error(data.error || 'Unable to reach the policy service.'), {trace:data.trace});
     return data;
   }
   return {

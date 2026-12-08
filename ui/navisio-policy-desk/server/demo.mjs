@@ -36,6 +36,7 @@ export function demoAnswer(payload,privateDocuments=[]){
   const event=(stage,detail,state='Demo')=>events.push({stage,detail,state});
   const {question,history}=payload;
   event('Question received','Conversation context attached.');
+  events[0].attachmentCount=new Set(payload.attachmentIds||[]).size;
   const fixture=fixtureAnswer(payload);
   event('Safety check','Applied the example safety rule.');
   let answer={...fixture};

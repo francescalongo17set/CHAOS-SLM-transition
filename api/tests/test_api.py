@@ -115,3 +115,29 @@ def test_api_key_required_when_set(client, monkeypatch):
     assert client.get("/policies", headers={"Authorization": "Bearer wrong"}).status_code == 401
     assert client.get("/policies", headers={"Authorization": "Bearer s3cret"}).status_code == 200
     assert client.post("/answers", json=BODY).status_code == 401
+
+
+def test_trace_records_executed_route(client, knowledge_base, monkeypatch):
+    monkeypatch.setattr(p.orch.run.conf, "TAU", 0)
+    events = client.post("/answers", json={**BODY, "attachmentIds":["pdf-id"]}).json()["trace"]
+    assert events[0]["attachmentCount"] == 1
+    assert events[2]["headProbabilities"]["scope_check"]["in_scope"] > 0.9
+    assert events[3]["rule"].startswith("R6") and events[3]["threshold"] is None
+    assert [e["stage"] for e in events] == [
+        "Request context", "Safety gate", "Router", "Dispatcher",
+        "Knowledge base retrieval", "Answer writer", "Verification", "Response prepared",
+    ]
+    assert all(e["durationMs"] >= 0 for e in events)
+    assert events[-2]["state"] == "Stub"
+
+
+def test_failed_stage_returns_partial_trace(client, monkeypatch):
+    def fail(_):
+        raise RuntimeError("internal information")
+    monkeypatch.setattr(p.safety.run, "run", fail)
+    response = client.post("/answers", json=BODY)
+    assert response.status_code == 500
+    assert "internal information" not in response.text
+    events = response.json()["trace"]
+    assert [e["stage"] for e in events] == ["Request context", "Safety gate"]
+    assert events[-1]["state"] == "Failed"

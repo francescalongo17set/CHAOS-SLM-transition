@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 import pipeline.library as lib
 import pipeline.run as pipeline
 from api import logs
+from contracts.trace import capture, step
 from api.mapping import to_ui_answer
 from api.policies import list_policies
 from contracts.common import ContextWindow, Turn
@@ -43,6 +44,7 @@ class HistoryItem(BaseModel):
 
 
 class AnswerRequest(BaseModel):
+    attachmentIds: list[str] = Field(default_factory=list)
     policyId: str = ""  # the UI no longer picks a policy; "" means search all of them
     edition: str = ""
     conversationId: str = Field(min_length=1)
@@ -145,15 +147,21 @@ def answers(req: AnswerRequest, request: Request):
             log.info("\n%s  %s  retry: stored answer returned", time.strftime("%H:%M:%S"), req.requestId[:8])
             return _done[key]
         log.info("\n%s  %s  %r  (history %d)", time.strftime("%H:%M:%S"), req.requestId[:8], req.question[:200], len(req.history))
-        context = ContextWindow([Turn(h.role, h.text, h.status or "") for h in req.history], selected_policy=req.policyId, user_id=_user(request))
-        try:
-            body = to_ui_answer(pipeline.run_detailed(req.question, context))
-        except KnowledgeBaseMissing:
-            log.exception("knowledge base missing")
-            return JSONResponse({"error": BUSY_MESSAGE}, status_code=503)
-        except Exception:
-            log.exception("pipeline failed")
-            return JSONResponse({"error": BUSY_MESSAGE}, status_code=500)
+        context = ContextWindow([Turn(h.role, h.text, h.status or "") for h in req.history], selected_policy=req.policyId, user_id=_user(request),
+                                attachment_count=len(set(req.attachmentIds)))
+        with capture() as events:
+            try:
+                result = pipeline.run_detailed(req.question, context)
+                with step("Response prepared") as event:
+                    body = to_ui_answer(result)
+                    event["detail"] = body["status"]
+            except KnowledgeBaseMissing:
+                log.exception("knowledge base missing")
+                return JSONResponse({"error": BUSY_MESSAGE, "trace": events}, status_code=503)
+            except Exception:
+                log.exception("pipeline failed")
+                return JSONResponse({"error": BUSY_MESSAGE, "trace": events}, status_code=500)
+        body["trace"] = events
         _done[key] = body
         while len(_done) > MAX_REMEMBERED:
             _done.popitem(last=False)
