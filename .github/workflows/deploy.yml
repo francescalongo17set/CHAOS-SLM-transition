@@ -1,0 +1,215 @@
+name: deploy
+
+# Puts main on Modal.
+#   When:  a pull request is merged into main, or you press "Run workflow" and pick one app.
+#   What:  only the apps whose files changed, in this order: router, embedder, writer -> backend -> UI.
+#   Check: each deployed app is called directly (no full question: that would cold-start every app).
+#   Fail:  an app that fails its check is rolled back to its previous version, and the apps after it are not deployed.
+#   Not here: a new embedder model. It needs a knowledge base migration, so the embedder job stops instead.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      app:
+        description: App to redeploy
+        type: choice
+        options: [router, embedder, writer, backend, ui]
+
+permissions:
+  contents: read
+
+concurrency:  # one deploy at a time: a new one waits; a running one is never cancelled halfway
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+  MODAL_IMAGE_BUILDER_VERSION: "2025.06"
+  # What the checks call each app with. Repository variables (Settings > Secrets and variables > Actions > Variables): the URLs;
+  # secrets: the keys. The router, embedder and writer share one key (Modal secret navisio-vllm-key).
+  ORCH_URL: ${{ vars.ORCH_URL }}
+  EMBED_URL: ${{ vars.EMBED_URL }}
+  LIGHTWEIGHT_URL: ${{ vars.LIGHTWEIGHT_URL }}
+  BACKEND_URL: ${{ vars.BACKEND_URL }}
+  UI_URL: ${{ vars.UI_URL }}
+  ORCH_API_KEY: ${{ secrets.VLLM_API_KEY }}
+  EMBED_API_KEY: ${{ secrets.VLLM_API_KEY }}
+  LIGHTWEIGHT_API_KEY: ${{ secrets.VLLM_API_KEY }}
+  NAVISIO_API_KEY: ${{ secrets.NAVISIO_API_KEY }}
+
+jobs:
+  plan:
+    name: Find which apps to deploy
+    runs-on: ubuntu-latest
+    outputs:
+      router: ${{ steps.changed.outputs.router == 'true' || inputs.app == 'router' }}
+      embedder: ${{ steps.changed.outputs.embedder == 'true' || inputs.app == 'embedder' }}
+      writer: ${{ steps.changed.outputs.writer == 'true' || inputs.app == 'writer' }}
+      backend: ${{ steps.changed.outputs.backend == 'true' || inputs.app == 'backend' }}
+      ui: ${{ steps.changed.outputs.ui == 'true' || inputs.app == 'ui' }}
+    steps:
+      - name: Get the code
+        if: github.event_name == 'push'
+        uses: actions/checkout@v4
+
+      - name: Find which apps the merge changed (the files each app's image is built from)
+        if: github.event_name == 'push'
+        id: changed
+        uses: dorny/paths-filter@v4
+        with:
+          filters: |
+            router:
+              - mlops/serve_router.py
+              - orchestrator/src/orch/**
+            embedder:
+              - mlops/serve_embedder.py
+              - rag/config.py
+              - rag/embedding/**
+            writer:
+              - mlops/serve_modal.py
+            backend:
+              - mlops/serve_backend.py
+              - mlops/stack.py
+              - mlops/transfer_data.py
+              - api/**
+              - pipeline/**
+              - rag/**
+              - safety/**
+              - contracts/**
+              - quick_reply/**
+              - clarification/**
+              - agentic/**
+              - verification/**
+              - lightweight/__init__.py
+              - lightweight/src/**
+              - lightweight/fine-tuning/common/prompt.py
+              - orchestrator/src/orch/**
+              - data-generation/data/final_v2/calibration/calibration_set.csv
+              - .env.example
+            ui:
+              - mlops/serve_ui.py
+              - mlops/transfer_data.py
+              - ui/navisio-policy-desk/**
+
+  router:
+    name: Router
+    needs: plan
+    if: needs.plan.outputs.router == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - name: Install Modal
+        run: pip install modal
+      - name: Deploy
+        run: modal deploy mlops/serve_router.py
+      - name: Check (one prediction)
+        id: check
+        run: python mlops/deploy_check.py router
+      - name: Roll back to the previous version (the check failed)
+        if: failure() && steps.check.outcome == 'failure'
+        run: modal app rollback navisio-router
+
+  embedder:
+    name: Embedder
+    needs: plan
+    if: needs.plan.outputs.embedder == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - name: Install Modal and what the check imports
+        run: pip install modal numpy pymupdf
+      - name: Stop if the embedder model changed (that needs a knowledge base migration, not a deploy)
+        run: python mlops/deploy_check.py embedder-model
+      - name: Deploy
+        run: modal deploy mlops/serve_embedder.py
+      - name: Check (embed one word with the model in rag/config.py)
+        id: check
+        run: python mlops/deploy_check.py embedder
+      - name: Roll back to the previous version (the check failed)
+        if: failure() && steps.check.outcome == 'failure'
+        run: modal app rollback navisio-embedder
+
+  writer:
+    name: Answer writer (GPU)
+    needs: plan
+    if: needs.plan.outputs.writer == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - name: Install Modal
+        run: pip install modal
+      - name: Deploy
+        run: modal deploy mlops/serve_modal.py
+      - name: Check (wait for the GPU to start and serve the adapter; up to 15 minutes)
+        id: check
+        run: python mlops/deploy_check.py writer
+      - name: Roll back to the previous version (the check failed)
+        if: failure() && steps.check.outcome == 'failure'
+        run: modal app rollback navisio-lightweight-writer
+
+  backend:
+    name: Backend
+    needs: [plan, router, embedder, writer]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.backend == 'true' }}  # after the models, and only if none failed
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - name: Install Modal
+        run: pip install modal
+      - name: Read the knowledge base repository from .env.example (its pinned revision is read by serve_backend.py)
+        run: grep '^DATA_KB_REPO=' .env.example >> "$GITHUB_ENV"
+      - name: Deploy
+        run: modal deploy mlops/serve_backend.py
+      - name: Check (refuses a call without the key, loads the knowledge base, lists the policies)
+        id: check
+        run: python mlops/backend_check.py
+      - name: Roll back to the previous version (the check failed)
+        if: failure() && steps.check.outcome == 'failure'
+        run: modal app rollback navisio-backend
+
+  ui:
+    name: UI
+    needs: [plan, router, embedder, writer, backend]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.ui == 'true' }}  # last, and only if nothing before it failed
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - name: Install Modal
+        run: pip install modal
+      - name: Deploy
+        run: modal deploy mlops/serve_ui.py
+      - name: Wake the backend (the UI's check goes through it, and its proxy gives up after 140 s)
+        run: python mlops/backend_check.py
+      - name: Check (page has no API key, live mode, policies through the proxy)
+        id: check
+        run: python mlops/ui_check.py
+      - name: Roll back to the previous version (the check failed)
+        if: failure() && steps.check.outcome == 'failure'
+        run: modal app rollback navisio-ui
