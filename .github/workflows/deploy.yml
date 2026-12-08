@@ -1,7 +1,7 @@
 name: deploy
 
 # Puts main on Modal.
-#   When:  a pull request is merged into main, or you press "Run workflow" and pick one app.
+#   When:  a pull request is merged into main, or you press "Run workflow" on main and pick one app.
 #   What:  only the apps whose files changed, in this order: router, embedder, writer -> backend -> UI.
 #   Check: each deployed app is called directly (no full question: that would cold-start every app).
 #   Fail:  an app that fails its check is rolled back to its previous version, and the apps after it are not deployed.
@@ -50,6 +50,12 @@ jobs:
       backend: ${{ steps.changed.outputs.backend == 'true' || inputs.app == 'backend' }}
       ui: ${{ steps.changed.outputs.ui == 'true' || inputs.app == 'ui' }}
     steps:
+      - name: Stop unless this is main (only merged code goes live)
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "deploy runs only from main; this run was started from ${{ github.ref_name }}."
+          exit 1
+
       - name: Get the code
         if: github.event_name == 'push'
         uses: actions/checkout@v4

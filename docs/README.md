@@ -27,7 +27,7 @@ So today the system routes every question correctly (as far as the router is acc
 2. [running-locally.md](running-locally.md): set up and start the stack (`make dev`), read the backend logs, run the tests.
 3. The document of the part you work on: [orchestrator.md](orchestrator.md), [retrieval-and-knowledge-base.md](retrieval-and-knowledge-base.md), [api-and-ui.md](api-and-ui.md).
 4. [known-issues.md](known-issues.md): every weakness we know of, ranked, with a suggested fix. Check it before starting new work; update it when you fix or find something.
-5. [operations.md](operations.md): environment variables, logging, tests, CI, repository hygiene.
+5. [operations.md](operations.md): environment variables, logging, tests, CI/CD (how a change reaches Modal, what stays manual), repository hygiene.
 
 ## Other documents
 

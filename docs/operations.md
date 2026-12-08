@@ -1,4 +1,4 @@
-# Operations: commands, configuration, logs, tests, CI
+# Operations: commands, configuration, logs, tests, CI/CD
 
 Step-by-step setup is in [running-locally.md](running-locally.md). This page is the reference.
 
@@ -18,8 +18,8 @@ Step-by-step setup is in [running-locally.md](running-locally.md). This page is 
 | `make backend-check Q="..."` | One question through the backend hosted on Modal, with the key: checks 401 without it, `/policies`, then `/answers`. Needs `BACKEND_URL` and `NAVISIO_API_KEY` in `.env`. |
 | `make ui-check Q="..."` | The same through the UI hosted on Modal, as the browser asks it: checks the key is not in the page or its script, live mode, `/api/v1/policies`, then `/api/v1/answers`. Needs `UI_URL` and `NAVISIO_API_KEY` in `.env`. |
 | `make update-check`, `make update` | Compare every pinned Hugging Face asset with its latest revision. `update-check` only reports; `update` also rewrites every reference. See [Pinned Hugging Face assets](#pinned-hugging-face-assets). |
-| `MODAL_IMAGE_BUILDER_VERSION=2025.06 .venv/bin/modal deploy mlops/serve_backend.py` | Deploy the backend API to Modal (`navisio-backend`, tuner included). Needs the Modal secrets `navisio-backend` (the service URLs and keys, `NAVISIO_API_KEY`) and `huggingface`. No make target; the `update-assets` workflow does not redeploy it. |
-| `MODAL_IMAGE_BUILDER_VERSION=2025.06 .venv/bin/modal deploy mlops/serve_ui.py` | Deploy the UI to Modal (`navisio-ui`): builds `dist/` in the image and proxies to the hosted backend. Reads `BACKEND_URL` and `NAVISIO_API_KEY` from `.env` at deploy time (no Modal secret to create); the dev login is on (known-issues #38). No make target. |
+| `MODAL_IMAGE_BUILDER_VERSION=2025.06 .venv/bin/modal deploy mlops/serve_backend.py` | Deploy the backend API to Modal (`navisio-backend`, tuner included). Needs the Modal secrets `navisio-backend` (the service URLs and keys, `NAVISIO_API_KEY`) and `huggingface`. No make target. Normally the `deploy` workflow does it on merge; by hand only for a first deploy or an emergency. |
+| `MODAL_IMAGE_BUILDER_VERSION=2025.06 .venv/bin/modal deploy mlops/serve_ui.py` | Deploy the UI to Modal (`navisio-ui`): builds `dist/` in the image and proxies to the hosted backend. Reads `BACKEND_URL` and `NAVISIO_API_KEY` from `.env` at deploy time (no Modal secret to create); the dev login is on (known-issues #38). No make target. Normally the `deploy` workflow does it on merge. |
 | `make install` | `npm ci` in the UI. |
 | `make test` | The full Python suite (`pytest -q`) and the UI tests. |
 
@@ -61,22 +61,48 @@ Limits: logs go to stdout only, nothing is stored, and the **question text is lo
 
 | Where | Run | What |
 |---|---|---|
-| `pipeline/tests`, `rag/tests`, `orchestrator/tests`, `api/tests` | `pytest -q` from the root | About 125 tests, with the stub router and the fake embedder, no model needed. `pyproject.toml` sets `pythonpath` and deselects `slow`. |
+| The `testpaths` in `pyproject.toml` (pipeline, quick_reply, safety, mlops, rag, orchestrator, api, lightweight, golden set) | `pytest -q` from the root | About 315 tests, with the stub router and the fake embedder, no model needed. `pyproject.toml` sets `pythonpath` and deselects `slow` and `live`. |
 | `-m slow` | `pytest -m slow` | 6 tests: the real router and embedder, the chunker parity check against the data build (needs the PDFs). |
-| `ui/navisio-policy-desk` | `npm test` | 6 Node tests for the proxy |
+| `ui/navisio-policy-desk` | `npm test` | Builds the UI, then 10 Node tests for its server and proxy |
 | `orchestrator/baselines`, `orchestrator/fine-tuning`, `orchestrator/confidence` | their own folders | Own environments; not run by the root `pytest` |
 
-The architecture test (`pipeline/tests/test_pipeline.py`) fails if a system imports another system or `pipeline/`.
+The architecture test (`pipeline/tests/test_pipeline.py`) fails if a system imports another system or `pipeline/`. The `tests` workflow runs all of these on every pull request, except the experiment folders and `-m live`; each slow test only when its files change ([CI/CD](#cicd-githubworkflows)).
 
 ## CI/CD (`.github/workflows/`)
 
+`main` is what runs on Modal. A change reaches Modal through a pull request: `tests` runs on it, a person merges it, `deploy` puts it live.
+
 | Workflow | When | What |
 |---|---|---|
-| `tests` | every pull request | Python tests (`pytest`, the `testpaths` in `pyproject.toml`), UI build and tests (`npm test`), and each slow test only when the files it checks change (knowledge base build, chunk parity, real embedder, real router). Not run: the experiment folders and anything that calls Modal. |
-| `deploy` | merge into `main`, or Run with one app | Deploys only the Modal apps built from a file the merge changed (`mlops/deploy_plan.py`: tests never count; `.env.example` counts for the backend only on its `DATA_KB_*` lines) in the order router, embedder, writer, then backend, then UI, checks each one directly (`mlops/deploy_check.py`, `backend_check.py` and `ui_check.py` with no question) and runs `modal app rollback` on an app that fails its check. The embedder job stops if the embedder model changed: that is a knowledge base migration. |
-| `update-assets` | daily, or Run | See below: one pull request with the new Hugging Face versions; you merge it and `deploy` follows. |
+| `tests` | every pull request | Python tests (`pytest`, the `testpaths` in `pyproject.toml`), UI build and tests (`npm test`), and each slow test only when the files it checks change (knowledge base build, chunk parity, real embedder, real router). Not run: the experiment folders and anything that calls Modal. Free: GitHub runners, no Modal. |
+| `deploy` | merge into `main`, or Run on `main` with one app | Deploys only the Modal apps built from a file the merge changed (`mlops/deploy_plan.py`: tests never count; `.env.example` counts for the backend only on its `DATA_KB_*` lines), in the order router, embedder, writer, then backend, then UI. Checks each deployed app directly, without a full question (`mlops/deploy_check.py`; `backend_check.py` and `ui_check.py` with no question) and runs `modal app rollback` on an app that fails its check; the apps after it are not deployed. The embedder job stops if the embedder model changed. Started from any branch but `main`, it stops. |
+| `update-assets` | daily 06:00 UTC, or Run | Moves the pins of the router, the writer adapter and the 4 datasets to their latest Hugging Face commit in one pull request (branch `update-assets`); you merge it and `deploy` follows. See [Pinned Hugging Face assets](#pinned-hugging-face-assets). |
 
-Repository settings they need: secrets `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, `HF_TOKEN`, `VLLM_API_KEY`, `NAVISIO_API_KEY`, `ASSETS_PR_TOKEN`; variables `ORCH_URL`, `EMBED_URL`, `LIGHTWEIGHT_URL`, `BACKEND_URL`, `UI_URL`.
+How each kind of change goes live:
+
+| Change | You do | Then automatically |
+|---|---|---|
+| Code of an app (backend, UI, router or embedder code, a `serve_*.py`) | Open a pull request, merge it | `tests`, then `deploy` of that app only |
+| New router weights or writer adapter on Hugging Face | Merge the `update-assets` pull request. New router weights: first add their training run to it (below) | `deploy` of the router or the writer |
+| New knowledge base | `make kb && make data-push` (needs a write token) | The next daily `update-assets` pull request; its merge redeploys the backend |
+| New training or evaluation data on Hugging Face | Merge the `update-assets` pull request | Nothing is deployed (no app uses them) |
+
+Manual steps (never automatic):
+
+- **New router weights**: commit their training run in `orchestrator/fine-tuning/runs/laya/<run>/` (`run.json` with `weights_sha256`, and `test.jsonl`) on the `update-assets` branch; without it the slow router test fails.
+- **New embedder model** (`rag/config.py`): a knowledge base migration (rebuild the base, re-embed users' uploaded PDFs from their stored chunk text, switch, keep the old index for rollback). Not built; `deploy` refuses it ([known-issues #43](known-issues.md)).
+- **New writer base model**: retrain the adapter on Kaggle, then the adapter goes through `update-assets`.
+- **A skipped or failed deploy**: Run `deploy` on `main` for the app ([known-issues #39](known-issues.md)).
+- **A full question through the hosted stack**: `make backend-check Q="..."` or `make ui-check Q="..."` (wakes every app, the writer's GPU included).
+
+Known limits: [known-issues](known-issues.md) #39 (a deploy can be skipped), #40 (rollback is per app), #41 (a README-only model commit redeploys), #42 (writer check not verified live), #44 (`main` is not protected), #45 (`update-assets` can stop silently).
+
+Setup (repository settings; only the repository owner can change them):
+
+- Secrets: `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, `HF_TOKEN` (reads the private Hugging Face repos), `VLLM_API_KEY` (the key of the Modal secret `navisio-vllm-key`, shared by router, embedder and writer), `NAVISIO_API_KEY`, `ASSETS_PR_TOKEN`.
+- `ASSETS_PR_TOKEN`: a fine-grained personal access token of the repository owner, for this repository only, with Contents, Pull requests and Workflows read and write. A collaborator cannot create one for this repository.
+- Variables: `ORCH_URL`, `EMBED_URL`, `LIGHTWEIGHT_URL`, `BACKEND_URL`, `UI_URL` (the Modal URLs, as in `.env`).
+- Rotating a key: change it in Modal and in the GitHub secret together, or the deploy checks fail.
 
 ## Pinned Hugging Face assets
 
@@ -96,5 +122,5 @@ The GitHub workflow `update-assets` (`.github/workflows/update-assets.yml`) does
 
 - The weights and the knowledge base are not in git; a new machine runs `make model` (downloads the checkpoint from Hugging Face) and `make data` (the knowledge base and datasets, pinned on Hugging Face) or `python -m rag.build_kb`. The two seeded PDFs are in git.
 - `ui/navisio-policy-desk/dist/` is generated and not tracked; `npm start`, `npm test`, `make dev` and `make frontend` build it.
-- Branches: feature branches merge into `main` through pull requests (`feature/...`). Old experiment branches remain on origin (`orchestrator-jev` and `safety-check` are superseded by `feat/safety-check`, merged in #40).
+- Branches: feature branches merge into `main` through pull requests (`feature/...`); a direct push to `main` deploys without `tests` (`main` is not protected, known-issues #44). Old experiment branches remain on origin (`orchestrator-jev` and `safety-check` are superseded by `feat/safety-check`, merged in #40).
 - User-facing fixed messages (refusal, service unavailable, upload not available) are Italian; the UI's own labels are English.
