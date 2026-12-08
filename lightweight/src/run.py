@@ -81,7 +81,7 @@ def run(x: LightweightIn) -> LightweightOut:
     with step("Knowledge base retrieval") as event:
         retrieval, rounds = gather(x.question, decide, Scope(owner=x.context.user_id, policy=x.context.selected_policy))
         event["detail"] = (f"{len(rounds)} search rounds · {len(retrieval.attachment_hits)} private passages"
-                           f" · {len(retrieval.kb_hits)} policy passages")
+                           f" · {len(retrieval.kb_hits or [])} policy passages")
     sources = [_source("att:", h) for h in retrieval.attachment_hits] \
         + [_source("kb:", h) for h in retrieval.kb_hits]
     if not sources:  # nothing retrieved = nothing to write from
