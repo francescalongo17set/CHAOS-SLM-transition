@@ -1,0 +1,22 @@
+.qa-view{color:#ecf3f1;background:transparent;padding:0 0 16px}
+.qa-view label,.qa-controls,.qa-routes{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.qa-view select{max-width:85%;color:#ecf3f1;background:#203d43;border:1px solid #728b8b;border-radius:6px;padding:6px;font:inherit}
+.qa-view h2{font-size:18px}.qa-routes{margin:16px 0}
+.qa-view button{background:#203d43;border:1px solid #718a89;color:#edf4ee;border-radius:20px;padding:5px 12px;font-size:13px}
+.qa-view button:hover,.qa-view button:focus-visible{background:#315053}
+.qa-view button[aria-pressed=true]{color:#173b3c;background:#b9e8d2;border-color:#b9e8d2}
+.qa-board{margin:12px 0;background:transparent;border:1px solid #78979366;border-radius:12px;overflow-x:auto}
+.qa-board svg{display:block;width:100%;min-width:560px;height:auto}
+.qa-edge{fill:none;stroke:#829f9f;stroke-width:1.6;stroke-dasharray:4 4}
+.qa-edge.used{stroke:var(--route-color);stroke-width:2.6;stroke-dasharray:none}
+.qa-packet{fill:var(--route-color);stroke:#142a30;stroke-width:2}
+.qa-node rect{fill:color-mix(in srgb,var(--ink) 76%,#203d43);stroke:var(--ink);stroke-width:1.4;transition:fill .24s,stroke-width .24s}
+.qa-node text{font:600 13px system-ui;fill:#13292e}
+.qa-node.visited rect{fill:color-mix(in srgb,var(--ink) 87%,white)}
+.qa-node.current rect{fill:var(--ink);stroke:#fff;stroke-width:3}.qa-node.current text{fill:#13292e}
+.qa-controls span,.qa-caption small{font:12px ui-monospace,monospace;color:#bfcece}.qa-controls span{margin-left:auto}
+.qa-caption{margin-top:12px;border-left:4px solid var(--route-color);background:#172d32b3;padding:12px 14px;border-radius:5px;min-height:84px}
+.qa-caption strong,.qa-caption small{display:block}.qa-caption p{margin:3px 0}.qa-caption span{font-size:13px}
+.qa-player details{margin-top:12px}
+@media(prefers-reduced-motion:reduce){.qa-node rect{transition:none}.qa-packet{display:none}}
+.qa-node[role=button]{cursor:pointer}.qa-node[role=button]:is(:focus-visible,:hover) rect{stroke:white;stroke-width:3}.qa-caption div{margin-block:5px}

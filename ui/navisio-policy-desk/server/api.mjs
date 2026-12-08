@@ -49,8 +49,10 @@ export async function api(request, env={}){
       const upstream=await fetch(env.NAVISIO_API_BASE.replace(/\/$/,'')+path.replace('/api/v1',''),{method:request.method,headers,body:ask?JSON.stringify(body):upload,redirect:'error',signal:AbortSignal.timeout(140000)});  // 140 s: a cold hosted backend takes minutes; Modal cuts web requests at 150 s
       if(!upstream.ok){
         // Library errors are written for the broker (Italian, already safe to show); everything else stays generic.
-        const detail=library&&[404,413,415,422].includes(upstream.status)?(await upstream.json().catch(()=>({}))).error:'';
-        return json({error:detail||(upstream.status===403?'Access denied.':'Navisio API request failed.')},upstream.status);
+        const failure=await upstream.json().catch(()=>({}));
+        const detail=library&&[404,413,415,422].includes(upstream.status)?failure.error:'';
+        const trace=ask&&Array.isArray(failure.trace)?failure.trace:undefined;
+        return json({trace,error:detail||(upstream.status===403?'Access denied.':'Navisio API request failed.')},upstream.status);
       }
       const data=await upstream.json();
       if(ask&&!validateAnswer(data))return json({error:'Unsupported answer format from the backend.'},502);

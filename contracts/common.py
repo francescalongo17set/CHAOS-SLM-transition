@@ -15,6 +15,7 @@ class ContextWindow:
     selected_policy: str = ""
     library: str = ""
     user_id: str = ""  # owner of the private library; scopes what the RAG may retrieve
+    attachment_count: int = 0  # PDFs attached to this turn, independent of library size
 
 
 @dataclass(frozen=True)

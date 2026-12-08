@@ -5,6 +5,7 @@ tau: OrchestratorIn.tau, or the serving one (env NAVISIO_TAU, else confidence.js
 import logging
 import time
 
+from contracts.trace import step
 from contracts.orchestrator import OrchestratorIn, OrchestratorOut
 from orch import confidence as conf
 from orch import dispatcher
@@ -22,13 +23,19 @@ def _fmt(p: dict, top: int = 3) -> str:
 
 def run(x: OrchestratorIn) -> OrchestratorOut:
     t0 = time.perf_counter()
-    heads = get_model().predict(build_state(x.question, x.context.history, AVAILABLE_DOCS))
-    labels = {h: max(p, key=p.get) for h, p in heads.items()}
-    c = conf.confidence(heads)
-    tau = conf.TAU if x.tau is None else x.tau
-    tau = tau if tau > 0 else None  # <= 0: no override
-    route, reason = dispatcher.dispatch_with_confidence(
-        labels["scope_check"], labels["feature_classification"], labels["complexity_estimation"], c, tau)
+    with step("Router") as event:
+        model = get_model()
+        heads = model.predict(build_state(x.question, x.context.history, AVAILABLE_DOCS))
+        labels = {h: max(p, key=p.get) for h, p in heads.items()}
+        c = conf.confidence(heads)
+        event.update(model=model.name, headProbabilities=heads, detail="Predicted scope, feature and complexity.")
+    with step("Dispatcher") as event:
+        tau = conf.TAU if x.tau is None else x.tau
+        tau = tau if tau > 0 else None
+        args = (labels["scope_check"], labels["feature_classification"], labels["complexity_estimation"], c, tau)
+        route, reason = dispatcher.dispatch_with_confidence(*args)
+        rule = dispatcher.rule_text(*args)
+        event.update(route=route, confidence=c, threshold=tau, rule=rule, detail=reason)
     if log.isEnabledFor(logging.INFO):
         cal = conf.calibrate(heads)
         short = {"scope_check": "scope", "feature_classification": "feature", "complexity_estimation": "complexity"}
@@ -36,7 +43,6 @@ def run(x: OrchestratorIn) -> OrchestratorOut:
                 for i, h in enumerate(heads)]
         rows.append(f"  {'':<11} {'confidence':<10} D={c:.3f}  tau={'off' if tau is None else format(tau, '.3f')}  [{get_model().name}, {(time.perf_counter() - t0) * 1000:.0f} ms]")
         log.info("\n".join(rows))
-        rule = dispatcher.rule_text(labels["scope_check"], labels["feature_classification"], labels["complexity_estimation"], c, tau)
         log.info("  %-11s %s  =>  %s (%s)", "dispatcher", rule.split(" -> ")[0], route, reason)
     return OrchestratorOut(route=route, reason=reason, confidence=round(c, 4), head_probs=heads)
 

@@ -8,6 +8,7 @@ import os
 import urllib.request
 from pathlib import Path
 
+from contracts.trace import step
 from contracts.common import Answer, Source
 from contracts.lightweight import LightweightIn, LightweightOut
 from contracts.rag import Decision, Retrieval, Scope
@@ -77,11 +78,18 @@ def _source(prefix: str, h) -> Source:
 
 
 def run(x: LightweightIn) -> LightweightOut:
-    retrieval, _trace = gather(x.question, decide, Scope(owner=x.context.user_id, policy=x.context.selected_policy))
+    with step("Knowledge base retrieval") as event:
+        retrieval, rounds = gather(x.question, decide, Scope(owner=x.context.user_id, policy=x.context.selected_policy))
+        event["detail"] = (f"{len(rounds)} search rounds · {len(retrieval.attachment_hits)} private passages"
+                           f" · {len(retrieval.kb_hits)} policy passages")
     sources = [_source("att:", h) for h in retrieval.attachment_hits] \
         + [_source("kb:", h) for h in retrieval.kb_hits]
     if not sources:  # nothing retrieved = nothing to write from
         return LightweightOut(Answer(ABSENT_ANSWER), abstained=True)
     if (os.environ.get("LIGHTWEIGHT_BACKEND") or "modal") == "modal":
-        return write(x.question, retrieval)
-    return LightweightOut(Answer(f"[lightweight stub] answer writer not implemented yet ({len(sources)} passages retrieved)", sources))
+        with step("Answer writer") as event:
+            result = write(x.question, retrieval)
+            event["detail"] = "Abstained" if result.abstained else f"{len(result.answer.sources)} source references returned"
+            return result
+    with step("Answer writer", "Stub"):
+        return LightweightOut(Answer(f"[lightweight stub] answer writer not implemented yet ({len(sources)} passages retrieved)", sources))
