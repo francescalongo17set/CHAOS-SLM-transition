@@ -1,11 +1,145 @@
 name: tests
-on: [push, pull_request]
+
+# Runs on every pull request:
+#   Python tests and UI tests  always.
+#   Slow tests                 only the ones whose files the pull request changes.
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: read  # lets the path filter list the files a pull request changes
+
+concurrency:  # a new push to the same pull request cancels the run still going
+  group: tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
-  unit:
+  python:
+    name: Python tests
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: {python-version: "3.11"}
-      - run: pip install pytest numpy pymupdf fastapi httpx python-multipart
-      - run: pytest -q   # contracts + pipeline wiring only
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip}
+
+      - name: Install test dependencies
+        run: pip install pytest numpy pymupdf fastapi httpx python-multipart
+
+      - name: Run the tests (folders listed in pyproject.toml)
+        run: pytest -q -rs
+
+  ui:
+    name: UI tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run: {working-directory: ui/navisio-policy-desk}
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Set up Node 22 (the version of the hosted UI)
+        uses: actions/setup-node@v4
+        with: {node-version: "22", cache: npm, cache-dependency-path: ui/navisio-policy-desk/package-lock.json}
+
+      - name: Install UI dependencies
+        run: npm ci
+
+      - name: Build the UI and run its tests
+        run: npm test
+
+  slow:
+    name: Slow tests (only those this PR needs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Find which slow tests this PR needs
+        id: needs
+        uses: dorny/paths-filter@v4
+        with:
+          filters: |
+            kb_build:
+              - rag/build_kb.py
+              - rag/steps.py
+              - rag/kb.py
+              - rag/config.py
+              - rag/parsing/**
+              - rag/chunking/**
+              - rag/store/**
+              - rag/embedding/__init__.py
+              - rag/embedding/fake.py
+              - contracts/rag.py
+              - data-generation/data/raw/ZURICH-Zurich_Salute-*.pdf
+              - data-generation/data/raw/Generali-Immagina_Adesso-*.pdf
+              - rag/tests/test_build_kb.py
+              - .github/workflows/tests.yml
+            chunks:
+              - rag/parsing/**
+              - rag/chunking/**
+              - contracts/rag.py
+              - data-generation/data/raw/*.pdf
+              - data-generation/data/chunks/chunks.jsonl
+              - rag/tests/test_parity.py
+              - .github/workflows/tests.yml
+            embedder:
+              - rag/embedding/bge.py
+              - rag/embedding/base.py
+              - rag/config.py
+              - rag/tests/test_embedding.py
+              - .github/workflows/tests.yml
+            router:
+              - orchestrator/src/orch/model.py
+              - orchestrator/src/orch/questions.py
+              - contracts/common.py
+              - orchestrator/fine-tuning/runs/laya/laya-ft-multilingual-a/**
+              - data-generation/data/final_v2/test/router.jsonl
+              - orchestrator/tests/test_orch.py
+              - .github/workflows/tests.yml
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip}
+
+      - name: Install test dependencies
+        run: pip install pytest numpy pymupdf
+
+      - name: Install CPU-only torch (for the embedder or the router)
+        if: steps.needs.outputs.embedder == 'true' || steps.needs.outputs.router == 'true'
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install the embedder library
+        if: steps.needs.outputs.embedder == 'true'
+        run: pip install sentence-transformers
+
+      - name: Install the router library and download the router weights
+        if: steps.needs.outputs.router == 'true'
+        env: {PYTHONPATH: orchestrator/src}
+        run: |
+          pip install laya==0.4.31 huggingface_hub  # laya: same version as requirements.txt
+          python orchestrator/scripts/fetch_model.py \
+            antoniop-dev/laya-ft-multilingual-a \
+            orchestrator/fine-tuning/runs/laya/laya-ft-multilingual-a/checkpoint \
+            e144dc592b3cffc653104599ae452eb59aeaf2d3  # the router pin; mlops/update_assets.py keeps it in step
+
+      - name: "Slow test: knowledge base build"
+        if: steps.needs.outputs.kb_build == 'true'
+        run: pytest -q -rs -m slow rag/tests/test_build_kb.py
+
+      - name: "Slow test: RAG chunks match the training chunks"
+        if: steps.needs.outputs.chunks == 'true'
+        run: pytest -q -rs -m slow rag/tests/test_parity.py
+
+      - name: "Slow test: real embedder (bge-m3)"
+        if: steps.needs.outputs.embedder == 'true'
+        run: pytest -q -rs -m slow rag/tests/test_embedding.py
+
+      - name: "Slow test: real router reproduces its Kaggle results"
+        if: steps.needs.outputs.router == 'true'
+        run: pytest -q -rs -m slow orchestrator/tests/test_orch.py

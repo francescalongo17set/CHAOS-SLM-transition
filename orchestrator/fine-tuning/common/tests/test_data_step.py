@@ -95,7 +95,9 @@ def test_state_format():                          # 6
 def test_manifest_prefix(tmp_path):                # a one-format bundle must verify without the other format's files
     import json, shutil
     data_dir = HERE.parent / "data"
-    fmt = next(p for p in ("kev/", "laya/") if (data_dir / p).is_dir())    # the format this bundle ships (the repo has both: kev)
+    fmt = next((p for p in ("kev/", "laya/") if (data_dir / p).is_dir()), None)    # the format this bundle ships (the repo has both: kev)
+    if fmt is None:
+        pytest.skip("data/kev/ or data/laya/ not built (git-ignored): run the data step first")
     for rel in json.loads((data_dir / "manifest.json").read_text())["files"]:
         if rel.startswith(fmt):
             (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
