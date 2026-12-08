@@ -68,9 +68,15 @@ Limits: logs go to stdout only, nothing is stored, and the **question text is lo
 
 The architecture test (`pipeline/tests/test_pipeline.py`) fails if a system imports another system or `pipeline/`.
 
-## CI (`.github/workflows/tests.yml`; the manual `update-assets` workflow is described above)
+## CI/CD (`.github/workflows/`)
 
-On every push and pull request: Python 3.11, `pip install pytest numpy pymupdf fastapi httpx python-multipart` (a subset of `requirements.txt`: no `laya`, torch or sentence-transformers), `pytest -q`. It does **not** run: the UI tests, the UI build, the slow tests, the experiment folders, or anything with the real model or the real knowledge base. A broken UI or a regression visible only with the real router passes CI.
+| Workflow | When | What |
+|---|---|---|
+| `tests` | every pull request | Python tests (`pytest`, the `testpaths` in `pyproject.toml`), UI build and tests (`npm test`), and each slow test only when the files it checks change (knowledge base build, chunk parity, real embedder, real router). Not run: the experiment folders and anything that calls Modal. |
+| `deploy` | merge into `main`, or Run with one app | Deploys only the Modal apps whose files changed (router, embedder, writer, then backend, then UI), checks each one directly (`mlops/deploy_check.py`, `backend_check.py` and `ui_check.py` with no question) and runs `modal app rollback` on an app that fails its check. The embedder job stops if the embedder model changed: that is a knowledge base migration. |
+| `update-assets` | daily, or Run | See below: one pull request with the new Hugging Face versions; you merge it and `deploy` follows. |
+
+Repository settings they need: secrets `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, `HF_TOKEN`, `VLLM_API_KEY`, `NAVISIO_API_KEY`, `ASSETS_PR_TOKEN`; variables `ORCH_URL`, `EMBED_URL`, `LIGHTWEIGHT_URL`, `BACKEND_URL`, `UI_URL`.
 
 ## Pinned Hugging Face assets
 
@@ -84,7 +90,7 @@ Every model and dataset the hosted flow uses is pinned to a commit. `python mlop
 | Embedder `BAAI/bge-m3` | `rag/config.py` | Reported only: the knowledge-base vectors were built with it |
 | Datasets `kb`, `router`, `writer`, `golden` | `.env.example` (`DATA_<NAME>_REV`) | Yes |
 
-The manual GitHub workflow `update-assets` (`.github/workflows/update-assets.yml`) does this on `main`: it runs the script, opens a pull request with the report, and, with `deploy` ticked and nothing left to update, runs `modal deploy` for the router and the writer. Rollout is: run it, merge the pull request, run it again from `main` with `deploy`. It needs the repository secrets `HF_TOKEN`, `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` and the setting "Allow GitHub Actions to create pull requests". It does not run `mlops/parity_check.py` after a deploy, and it has no automated test.
+The GitHub workflow `update-assets` (`.github/workflows/update-assets.yml`) does this daily on `main`: it runs the script and, if a pin moved, pushes the branch `update-assets` and opens a pull request with the report (or updates the open one). `tests` runs on it; merging it runs `deploy`. It pushes with the secret `ASSETS_PR_TOKEN` (a personal access token: pushes made with the default token start no workflow, and the router pin is also in `tests.yml`, so the token needs the workflow permission) and reads the private repos with `HF_TOKEN`. It does not run `mlops/parity_check.py`.
 
 ## Repository hygiene
 
