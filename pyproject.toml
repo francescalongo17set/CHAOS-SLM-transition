@@ -1,6 +1,6 @@
 [tool.pytest.ini_options]
 pythonpath = [".", "orchestrator/src"]
-testpaths = ["pipeline/tests", "safety/tests", "mlops/tests", "rag/tests", "orchestrator/tests", "api/tests", "lightweight/fine-tuning/common/tests", "lightweight/tests", "evaluation/golden_set/tests"]  # baselines and fine-tuning keep their own environments
+testpaths = ["pipeline/tests", "quick_reply/tests", "safety/tests", "mlops/tests", "rag/tests", "orchestrator/tests", "api/tests", "lightweight/fine-tuning/common/tests", "lightweight/tests", "evaluation/golden_set/tests"]  # baselines and fine-tuning keep their own environments
 markers = ["slow: needs the real embedding model or the source PDFs; skipped by default",
            "live: calls the real Modal answer writer (needs LIGHTWEIGHT_API_KEY, first call takes minutes); run with `pytest -m live`"]
 addopts = "-m 'not slow and not live'"

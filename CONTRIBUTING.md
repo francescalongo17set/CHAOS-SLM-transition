@@ -12,6 +12,10 @@ Find your system in [`docs/pipeline.md`](docs/pipeline.md) and work inside its f
 4. Never commit secrets or model weights.
 5. Dependencies: add them to `requirements.txt` (or `rag/` / `api/requirements.txt`) and refresh `requirements-lock.txt` in the same PR.
 
+## How a change goes live
+
+Open a pull request into `main`; never push to `main` directly. The `tests` workflow runs on the pull request; once it is green, merge it, and the `deploy` workflow redeploys on Modal only the apps your change touches, checks them and rolls back one that fails. New models and datasets on Hugging Face arrive as a daily `update-assets` pull request. What stays manual (a new router model's training run, an embedder change, a knowledge base rebuild) is in [`docs/operations.md`](docs/operations.md#cicd-githubworkflows).
+
 ## Test and run
 
 From the repository root, set up once (`.venv`, exact pinned packages in `requirements-lock.txt`, UI packages):

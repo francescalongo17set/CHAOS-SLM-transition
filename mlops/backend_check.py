@@ -1,6 +1,7 @@
 """One question through the hosted backend (mlops/serve_backend.py), the way the UI asks it.
 
     python mlops/backend_check.py "Entro quanti giorni posso recedere dalla polizza?"      (or: make backend-check Q="...")
+    python mlops/backend_check.py                     no question: only the key and GET /policies (deploy.yml), no model is woken
 
 Checks that a request without the key is refused (401), that GET /policies answers, then sends the question to POST /answers and
 prints route, status, answer and sources. Exits 1 on any unexpected status. BACKEND_URL and NAVISIO_API_KEY come from .env.
@@ -31,7 +32,7 @@ def call(method: str, url: str, key: str = "", body: dict = None) -> tuple[int, 
         return e.code, {}, time.perf_counter() - t
 
 
-def main(question: str) -> int:
+def main(question: str = None) -> int:
     data.load_env()
     base, key = data.need("BACKEND_URL").rstrip("/"), data.need("NAVISIO_API_KEY")
     print(f"backend: {base}")
@@ -43,6 +44,8 @@ def main(question: str) -> int:
     print(f"GET /policies -> {status} ({s:.1f}s): {len(body.get('policies', []))} policies")
     if status != 200:
         return 1
+    if question is None:
+        return 0
     ask = {"conversationId": "backend-check", "requestId": str(uuid.uuid4()), "question": question, "history": []}
     status, a, s = call("POST", base + "/answers", key, ask)
     print(f"POST /answers -> {status} ({s:.1f}s)")
@@ -55,6 +58,6 @@ def main(question: str) -> int:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) > 2:
         sys.exit(__doc__)
-    sys.exit(main(sys.argv[1]))
+    sys.exit(main(*sys.argv[1:]))
