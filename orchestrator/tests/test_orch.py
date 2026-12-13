@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "data-generation" / "data" / "final_v2"
 ORIGINAL = ROOT / "orchestrator" / "confidence" / "confidence.py"
 CKPT = model.DEFAULT_MODEL_DIR
-LOG = ROOT / "orchestrator" / "fine-tuning" / "runs" / "laya" / "laya-ft-multilingual-a" / "test.jsonl"
+RUNS = ROOT / "orchestrator" / "fine-tuning" / "runs" / "laya"  # one folder per training run: run.json + test.jsonl
 
 
 @pytest.fixture(autouse=True)
@@ -145,8 +145,12 @@ def test_unknown_backend(monkeypatch):
 @pytest.mark.slow
 def test_real_model_reproduces_the_kaggle_log(tmp_path):
     pytest.importorskip("laya")
-    if not (CKPT / "model.safetensors").exists() or not LOG.exists():
-        pytest.skip("checkpoint or test log not on this machine")
+    if not (CKPT / "model.safetensors").exists():
+        pytest.skip("router weights not on this machine")
+    # The log to compare with is the one of the run that produced the pinned weights: a new router model ships with its run.
+    runs = [r.parent for r in sorted(RUNS.glob("*/run.json")) if json.loads(r.read_text()).get("weights_sha256") == model.WEIGHTS_SHA256]
+    assert runs, f"no run in {RUNS.relative_to(ROOT)} has weights_sha256 {model.WEIGHTS_SHA256[:8]}: commit the new router's run.json and test.jsonl"
+    log = runs[0] / "test.jsonl"
     work = tmp_path / "ckpt"  # laya.load rewrites tokenizer_config.json: work on a copy of the small files
     work.mkdir()
     (work / "model.safetensors").symlink_to(CKPT / "model.safetensors")
@@ -155,7 +159,7 @@ def test_real_model_reproduces_the_kaggle_log(tmp_path):
     shutil.copy(CKPT / "rl_agent_config.json", work)
     m = model.LayaModel(work)
     rows = {json.loads(l)["query_id"]: json.loads(l) for l in (DATA / "test" / "router.jsonl").read_text(encoding="utf-8").splitlines()}
-    for line in LOG.read_text(encoding="utf-8").splitlines()[:8]:
+    for line in log.read_text(encoding="utf-8").splitlines()[:8]:
         logged = json.loads(line)
         c = rows[logged["query_id"]]["context"]
         got = m.predict(model.build_state(rows[logged["query_id"]]["query"], [Turn(h["role"], h["text"]) for h in c["history"]], c["available_docs"]))

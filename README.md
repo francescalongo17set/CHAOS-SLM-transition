@@ -28,6 +28,7 @@ Each system has its own folder and one entry point `run(XIn) -> XOut`, typed in 
 | [`quick_reply/`](quick_reply/), [`agentic/`](agentic/), [`verification/`](verification/) | One system each (stubs) |
 | [`safety/`](safety/) | Input/history guards, limits, rate limits, RAG chunk screening; semantic scorer stubbed by default |
 | [`ui/`](ui/) | `navisio-policy-desk`: the React broker UI with its Node proxy. `app.py` (Gradio) is a stub |
+| [`.github/workflows/`](.github/workflows/) | CI/CD: `tests` on every pull request, `deploy` to Modal on merge into `main` (only the apps a change touches, checked, rolled back on failure), `update-assets` daily pull request for new Hugging Face versions ([operations](docs/operations.md#cicd-githubworkflows)) |
 | [`mlops/`](mlops/) | Modal hosting of the router, embedder, answer writer, backend API and UI; dataset push/pull on Hugging Face (`transfer_data.py`); the end-to-end hosted check (`e2e.py`); `update_assets.py` moves every pinned Hugging Face revision to the latest ([operations](docs/operations.md#pinned-hugging-face-assets)) |
 
 ## 1. Data (`data-generation/`)
@@ -100,6 +101,7 @@ Test set, 593 rows, one run each (v2):
 
 - Read the `HANDOFF.md` of the part you touch first. Where sections of a document disagree, the highest-numbered section wins.
 - Stop and ask when a handbook item is marked `PENDING`. Keep the docs in sync with the code.
+- Changes reach Modal only through a pull request into `main`: `tests` runs on it, its merge runs `deploy`.
 - Test data is used once per model. Zurich Impresa chunks stay in test only.
 - Training runs on free Kaggle T4 GPUs. Run logs live in `runs/` and are tracked. Model weights, caches, `dist/` bundles and virtual environments are git-ignored.
 - Each of `orchestrator/baselines/` and `orchestrator/fine-tuning/` has its own Python environment and tests (`pytest`).

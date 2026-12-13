@@ -1,47 +1,66 @@
 name: update-assets
-# Manual only. Checks every pinned Hugging Face asset (mlops/update_assets.py), opens a pull request that moves each reference to the
-# latest revision. With deploy=true it deploys the Modal apps from the ref you ran it on, but only when there is nothing to update (so it
-# never ships an unmerged pin): run it, merge the pull request, then run it again from main with deploy=true.
+
+# Keeps the models and datasets pinned in this repo at their latest version on Hugging Face.
+#   When: every day at 06:00 UTC, or when you press "Run workflow".
+#   What: mlops/update_assets.py compares each pin with Hugging Face and rewrites the outdated ones (router, writer adapter,
+#         4 datasets). The embedder and the writer's base model are only reported: changing them is a migration, not an update.
+#   Then: if something is newer, one pull request with the new versions is opened (or the open one is updated).
+#         `tests` runs on it, you merge it, and the merge runs `deploy` for the apps that use them.
 on:
+  schedule:
+    - cron: "0 6 * * *"
   workflow_dispatch:
-    inputs:
-      deploy:
-        description: "Also run modal deploy for the router and the writer from this ref"
-        type: boolean
-        default: false
+
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read  # the push and the pull request use ASSETS_PR_TOKEN: with the default token, `tests` would not run on the pull request
+
+concurrency:
+  group: update-assets
+  cancel-in-progress: false
+
+env:
+  BRANCH: update-assets  # always the same branch, so there is never more than one open pull request
+
 jobs:
-  sync:
+  update:
+    name: Update pinned models and datasets
     runs-on: ubuntu-latest
-    env:
-      HF_TOKEN: ${{ secrets.HF_TOKEN }}  # read access to the private repos
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Get the code (with the token that may push)
+        uses: actions/checkout@v4
+        with: {token: "${{ secrets.ASSETS_PR_TOKEN }}"}
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
         with: {python-version: "3.11"}
-      - run: pip install huggingface_hub
-      - name: Check and rewrite every reference
-        run: python mlops/update_assets.py --write | tee pins_report.md
-      - name: Open the pull request
-        id: pr
+
+      - name: Install the Hugging Face client
+        run: pip install huggingface_hub
+
+      - name: Compare every pin with Hugging Face and rewrite the outdated ones
+        env: {HF_TOKEN: "${{ secrets.HF_TOKEN }}"}  # read access to the private repos
+        run: python mlops/update_assets.py --write | tee "$RUNNER_TEMP/report.md"
+
+      - name: Open or update the pull request
+        env: {GH_TOKEN: "${{ secrets.ASSETS_PR_TOKEN }}"}
         run: |
-          if git diff --quiet; then echo "nothing to update"; exit 0; fi
-          branch="update-assets-$(date +%Y%m%d-%H%M%S)"
-          git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
-          echo "updated=1" >> "$GITHUB_OUTPUT"
-          git checkout -b "$branch"; git commit -am "Update pinned Hugging Face assets"; git push -u origin "$branch"
-          gh pr create --title "Update pinned Hugging Face assets" --body-file pins_report.md --base "${{ github.ref_name }}"
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Deploy to Modal
-        if: inputs.deploy && steps.pr.outputs.updated != '1'
-        run: |
-          pip install modal
-          modal deploy mlops/serve_router.py
-          modal deploy mlops/serve_modal.py
-        env:
-          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
-          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-          MODAL_IMAGE_BUILDER_VERSION: "2025.06"
+          if git diff --quiet; then
+            echo "Everything is up to date: no pull request."
+            exit 0
+          fi
+          if git fetch -q origin "$BRANCH" 2>/dev/null && git diff --quiet "origin/$BRANCH"; then
+            echo "The open pull request already has these versions: nothing to push."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -qam "Update pinned Hugging Face assets"
+          git push -q --force origin "$BRANCH"
+          if [ "$(gh pr list --head "$BRANCH" --state open --json number --jq length)" = 0 ]; then
+            gh pr create --base main --head "$BRANCH" --title "Update pinned Hugging Face assets" --body-file "$RUNNER_TEMP/report.md"
+          else
+            gh pr edit "$BRANCH" --body-file "$RUNNER_TEMP/report.md"
+            echo "Updated the open pull request."
+          fi
